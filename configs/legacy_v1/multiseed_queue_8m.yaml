@@ -1,0 +1,87 @@
+base_config: configs/navl_aw_jepa_8m.yaml
+
+# Multi-seed confirmation sweep (3 seeds x 4 core paper arms) at uniform 3,750-step cosine LR.
+# Also provides a clean uniform-schedule seed-13 primary run (zero mid-run schedule resize).
+jobs:
+  # Clean uniform-schedule primary across seeds 13, 29, 47
+  - id: primary_base8m_ougmm_clean_seed13
+    preset: base_8m
+    regularizer: polar_reg
+    transition_loss: ou_gmm
+    modality: multimodal
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  - id: primary_base8m_ougmm_seed29
+    preset: base_8m
+    regularizer: polar_reg
+    transition_loss: ou_gmm
+    modality: multimodal
+    batch_size: 1024
+    max_steps: 3750
+    seed: 29
+
+  - id: primary_base8m_ougmm_seed47
+    preset: base_8m
+    regularizer: polar_reg
+    transition_loss: ou_gmm
+    modality: multimodal
+    batch_size: 1024
+    max_steps: 3750
+    seed: 47
+
+  # SIGReg seeds 29, 47 (pair with a1_sigreg_seed13)
+  - id: a1_sigreg_seed29
+    preset: base_8m
+    regularizer: sig_reg
+    transition_loss: ou_gmm
+    modality: multimodal
+    batch_size: 1024
+    max_steps: 3750
+    seed: 29
+
+  - id: a1_sigreg_seed47
+    preset: base_8m
+    regularizer: sig_reg
+    transition_loss: ou_gmm
+    modality: multimodal
+    batch_size: 1024
+    max_steps: 3750
+    seed: 47
+
+  # Controlled same-backbone supervised seeds 29, 47 (pair with a4_supervised_same_backbone_seed13)
+  - id: a4_supervised_same_backbone_seed29
+    kind: baseline
+    model: supervised_same_backbone
+    preset: base_8m
+    modality: multimodal
+    batch_size: 1024
+    max_steps: 3750
+    seed: 29
+
+  - id: a4_supervised_same_backbone_seed47
+    kind: baseline
+    model: supervised_same_backbone
+    preset: base_8m
+    modality: multimodal
+    batch_size: 1024
+    max_steps: 3750
+    seed: 47
+
+  # Parameter-matched Transformer seeds 29, 47 (pair with baseline_transformer_seed13)
+  - id: baseline_transformer_seed29
+    kind: baseline
+    model: transformer
+    preset: base_8m
+    batch_size: 1024
+    max_steps: 3750
+    seed: 29
+
+  - id: baseline_transformer_seed47
+    kind: baseline
+    model: transformer
+    preset: base_8m
+    batch_size: 1024
+    max_steps: 3750
+    seed: 47

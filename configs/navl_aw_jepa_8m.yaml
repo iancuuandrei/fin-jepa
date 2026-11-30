@@ -1,0 +1,52 @@
+experiment_name: navl-aw-jepa-v2
+seed: 13
+preset: base_8m
+
+surface:
+  n_k: 16
+  n_tau: 12
+  k_min: -0.35
+  k_max: 0.25
+  tau_days: [1, 2, 4, 7, 14, 21, 30, 45, 60, 90, 120, 180]
+  in_channels: 4
+  mask_ratio: 0.55
+
+microstructure:
+  sub_steps: 32
+  in_channels: 8
+  scattering_scales: 3
+
+model:
+  context_steps: 8
+  horizons: [1, 4, 15, 60]
+  laplace_poles: 16
+  dropout: 0.05
+
+losses:
+  polar_weight: 0.05
+  aw2_weight: 1.0
+  surface_recon_weight: 0.25
+  aux_liquidity_weight: 0.25
+  sinkhorn_epsilon: 0.08
+  sinkhorn_iters: 12
+  ema_decay: 0.996
+
+training:
+  batch_size: 1024
+  learning_rate: 3.0e-4
+  weight_decay: 1.0e-2
+  warmup_steps: 500
+  max_steps: 3750
+  grad_clip: 1.0
+  precision: bf16
+  compile: true
+
+databento_plan:
+  max_budget_usd: 115.0
+  opra_dataset: OPRA.PILLAR
+  equity_dataset: XNAS.ITCH
+  symbols: ["SPY", "QQQ"]
+  start_date: "2024-08-01"
+  end_date: "2024-12-01"
+  opra_schemas: ["cbbo-1m", "definition", "statistics"]
+  equity_schemas: ["bbo-1s"]

@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+title: "NAVL-AW-JEPA: No-Arbitrage Volatility-Liquidity Adapted-Wasserstein World Model"
+message: "If you use this software or benchmark suite, please cite it using the metadata below."
+type: software
+authors:
+  - family-names: Iancu
+    given-names: Andrei
+repository-code: "https://github.com/iancuuandrei/fin-jepa"
+url: "https://github.com/iancuuandrei/fin-jepa"
+license: MIT
+version: "0.2.0"
+date-released: "2026-12-01"
+keywords:
+  - joint-embedding-predictive-architecture
+  - implied-volatility-surface
+  - extended-ssvi
+  - market-microstructure
+  - adapted-wasserstein
+  - quantitative-finance

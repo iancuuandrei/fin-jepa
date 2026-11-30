@@ -1,0 +1,149 @@
+base_config: configs/navl_aw_jepa_8m.yaml
+
+# NAVL-AW-JEPA v2 Sweep (all 4 empirical upgrades from v1 BTC 2024 analysis):
+# 1. Arbitrage-free per-tenor Extended SSVI (HardESSVISurfaceHead, 0.00% cal & bfly arb)
+# 2. Strictly-causal 7-day multi-scale HAR context (5m/1h/1d/1w) + direct liquidity residual skip
+# 3. Masked causal ATM surface anchor modulation (reduces calm-bar hedging turnover)
+# 4. Calibrated PolarReg weight (0.05 instead of over-regularizing 0.50) + 3-seed primary sweep
+jobs:
+  # Primary v2 across 3 independent training seeds (mean +/- std for paper)
+  - id: v2_primary_essvi_har_polar005_seed13
+    preset: base_8m
+    regularizer: polar_reg
+    polar_weight: 0.05
+    transition_loss: ou_gmm
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  - id: v2_primary_essvi_har_polar005_seed29
+    preset: base_8m
+    regularizer: polar_reg
+    polar_weight: 0.05
+    transition_loss: ou_gmm
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 29
+
+  - id: v2_primary_essvi_har_polar005_seed47
+    preset: base_8m
+    regularizer: polar_reg
+    polar_weight: 0.05
+    transition_loss: ou_gmm
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 47
+
+  # A1 Regularizer ablations under v2 (calibrated PolarReg 0.05 vs SIGReg vs none)
+  - id: v2_a1_sigreg_seed13
+    preset: base_8m
+    regularizer: sig_reg
+    polar_weight: 0.05
+    transition_loss: ou_gmm
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  - id: v2_a1_noreg_seed13
+    preset: base_8m
+    regularizer: none
+    polar_weight: 0.0
+    transition_loss: ou_gmm
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  # A3 Hard No-Arbitrage ablation v2 (unconstrained MLP vs per-tenor Hard eSSVI)
+  - id: v2_a3_unconstrained_mlp_har_seed13
+    kind: baseline
+    model: unconstrained_mlp_jepa
+    preset: base_8m
+    regularizer: polar_reg
+    polar_weight: 0.05
+    transition_loss: ou_gmm
+    modality: multimodal
+    use_har_context: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  # A4 Fair controlled same-backbone supervised baseline (EXACT same eSSVI + HAR + anchor!)
+  - id: v2_a4_supervised_same_backbone_essvi_har_seed13
+    kind: baseline
+    model: supervised_same_backbone
+    preset: base_8m
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  # Fair external DL Transformers (given the EXACT same 7-day HAR + eSSVI upgrades!)
+  - id: v2_baseline_transformer_essvi_har_seed13
+    kind: baseline
+    model: transformer_ssvi
+    preset: base_8m
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  - id: v2_baseline_transformer_mlp_har_seed13
+    kind: baseline
+    model: transformer
+    preset: base_8m
+    use_har_context: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  # A5 Cross-Modal synergy ablations v2 (pure surface-only vs pure micro-only)
+  - id: v2_a5_surface_only_seed13
+    preset: base_8m
+    regularizer: polar_reg
+    polar_weight: 0.05
+    transition_loss: ou_gmm
+    modality: surface_only
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  - id: v2_a5_micro_only_seed13
+    preset: base_8m
+    regularizer: polar_reg
+    polar_weight: 0.05
+    transition_loss: ou_gmm
+    modality: micro_only
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13

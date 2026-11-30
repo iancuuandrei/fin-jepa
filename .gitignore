@@ -1,0 +1,41 @@
+# Environments & caches
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# Market data, secrets & heavy run artifacts
+.env
+*.env
+data/raw/
+data/processed/
+data/cache/
+checkpoints/
+runs/
+reports/runs/
+*.dbn
+*.dbn.zst
+*.parquet
+*.safetensors
+*.pt
+*.pth
+*.tmp
+*.zip
+
+# Compiled native libraries (built per host via native/build_native.py)
+*.dll
+*.so
+*.dylib
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

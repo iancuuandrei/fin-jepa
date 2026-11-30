@@ -1,0 +1,128 @@
+base_config: configs/navl_aw_jepa_8m.yaml
+
+jobs:
+  # Primary base_8m model (PolarReg + Closed-Form Coupled-OU Mixture Likelihood + Multimodal)
+  - id: primary_base8m_ougmm_seed13
+    preset: base_8m
+    regularizer: polar_reg
+    transition_loss: ou_gmm
+    modality: multimodal
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+    checkpoint_every: 100
+    checkpoint_minutes: 5.0
+
+  # A1 Regularizer ablations
+  - id: a1_sigreg_seed13
+    preset: base_8m
+    regularizer: sig_reg
+    transition_loss: ou_gmm
+    modality: multimodal
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  - id: a1_rdmreg_seed13
+    preset: base_8m
+    regularizer: rdm_reg
+    transition_loss: ou_gmm
+    modality: multimodal
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  - id: a1_noreg_seed13
+    preset: base_8m
+    regularizer: none
+    transition_loss: ou_gmm
+    modality: multimodal
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  # A2 Transition-loss ablations (ou_gmm vs empirical aw2 vs marginal w2 vs mse)
+  - id: a2_aw2_seed13
+    preset: base_8m
+    regularizer: polar_reg
+    transition_loss: aw2
+    modality: multimodal
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  - id: a2_mse_seed13
+    preset: base_8m
+    regularizer: polar_reg
+    transition_loss: mse
+    modality: multimodal
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  - id: a2_w2_seed13
+    preset: base_8m
+    regularizer: polar_reg
+    transition_loss: w2
+    modality: multimodal
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  # A5 Cross-Modal GEX ablations
+  - id: a5_surface_only_seed13
+    preset: base_8m
+    regularizer: polar_reg
+    transition_loss: ou_gmm
+    modality: surface_only
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  - id: a5_micro_only_seed13
+    preset: base_8m
+    regularizer: polar_reg
+    transition_loss: ou_gmm
+    modality: micro_only
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  # A3 Hard No-Arbitrage ablation (NAVL-AW-JEPA backbone with unconstrained MLP surface decoder)
+  - id: a3_unconstrained_mlp_jepa_seed13
+    kind: baseline
+    model: unconstrained_mlp_jepa
+    preset: base_8m
+    regularizer: polar_reg
+    transition_loss: ou_gmm
+    modality: multimodal
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  # A4 Clean controlled ablation: EXACT same WNO+SSM+Laplace+SSVI backbone, purely supervised
+  - id: a4_supervised_same_backbone_seed13
+    kind: baseline
+    model: supervised_same_backbone
+    preset: base_8m
+    modality: multimodal
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  # External DL baselines (parameter-matched ~9.68M Pre-LN dense Transformers)
+  - id: baseline_transformer_seed13
+    kind: baseline
+    model: transformer
+    preset: base_8m
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  - id: baseline_transformer_ssvi_seed13
+    kind: baseline
+    model: transformer_ssvi
+    preset: base_8m
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
