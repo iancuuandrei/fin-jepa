@@ -23,6 +23,7 @@ from fin_jepa.models.baselines import (
     TRANSFORMER_PRESETS,
     CalibratedSSVIBaseline,
     HARRVLinearSurfaceBaseline,
+    LightGBMTabularBaseline,
     PCASurfaceVARBaseline,
     StickyStrikePersistenceBaseline,
     SupervisedSameBackboneBaseline,
@@ -265,6 +266,65 @@ def test_classical_baselines_har_pca_ssvi_and_causality() -> None:
     assert arb.butterfly_violation_rate == 0.0
 
 
+def test_lightgbm_tabular_baseline_fit_predict_and_zero_mask_leakage() -> None:
+    """LightGBM tabular baseline fits cleanly on purged Train and leaks 0 bits from masked cells."""
+    batcher = _make_synthetic_batcher(n_steps=400, seed=23)
+    splits = batcher.build_purged_walkforward_splits(
+        val_fraction=0.15, test_fraction=0.15, purge_bars=70
+    )
+
+    gbdt = LightGBMTabularBaseline(
+        n_horizons=4,
+        n_factors=6,
+        num_boost_round=40,
+        early_stopping_rounds=10,
+        n_jobs=2,
+    )
+    eval_batch = splits["test"].sample_batch(32, generator=torch.Generator().manual_seed(9))
+
+    # Unfitted fallback stays finite & shaped cleanly
+    out_unfit = gbdt(
+        eval_batch["context_surface"],
+        eval_batch["context_micro"],
+        surface_mask=eval_batch["surface_mask"],
+        har_features=eval_batch["context_har"],
+    )
+    assert out_unfit["w_fut_hat"].shape == (32, 4, 16, 12)
+    assert torch.allclose(out_unfit["liquidity_pred"], torch.zeros(32, 4, 2))
+
+    # Fit strictly on purged Train split
+    gbdt.fit_from_batcher(splits["train"], num_samples=256, seed=13)
+    assert gbdt.total_tree_leaves > 0
+
+    out1 = gbdt(
+        eval_batch["context_surface"],
+        eval_batch["context_micro"],
+        surface_mask=eval_batch["surface_mask"],
+        har_features=eval_batch["context_har"],
+    )
+    assert out1["w_ctx_hat"].shape == (32, 16, 12)
+    assert out1["w_fut_hat"].shape == (32, 4, 16, 12)
+    assert out1["liquidity_pred"].shape == (32, 4, 2)
+    assert torch.isfinite(out1["w_fut_hat"]).all()
+    assert (out1["w_fut_hat"] > 0.0).all()
+    assert torch.isfinite(out1["liquidity_pred"]).all()
+
+    # Mutate ALL 4 channels of context_surface on masked-out cells -> ZERO bit change in outputs!
+    ctx_mut = eval_batch["context_surface"].clone()
+    hidden = eval_batch["surface_mask"] < 0.5  # (32, T_ctx, N_k, N_tau)
+    for ch in range(ctx_mut.shape[2]):
+        ctx_mut[:, :, ch][hidden] = 777.0
+    out2 = gbdt(
+        ctx_mut,
+        eval_batch["context_micro"],
+        surface_mask=eval_batch["surface_mask"],
+        har_features=eval_batch["context_har"],
+    )
+    assert torch.allclose(out1["w_ctx_hat"], out2["w_ctx_hat"], atol=0.0)
+    assert torch.allclose(out1["w_fut_hat"], out2["w_fut_hat"], atol=0.0)
+    assert torch.allclose(out1["liquidity_pred"], out2["liquidity_pred"], atol=0.0)
+
+
 def test_auroc_spearman_and_holm_bonferroni() -> None:
     """Statistical evaluation primitives must match exact analytical values."""
     y = np.array([0, 0, 1, 1], dtype=np.int64)
@@ -376,7 +436,7 @@ def test_train_baselines_and_evaluate_benchmark_end_to_end(tmp_path: Path) -> No
     stale_dir.mkdir(parents=True, exist_ok=True)
     (stale_dir / "stale_old_arch.best.pt").write_bytes(b"corrupt_legacy_bytes")
 
-    # 3. Run unified paper benchmark across all 8 models (4 neural + 4 classical)
+    # 3. Run unified paper benchmark across all 9 models (4 neural + 5 classical/tabular)
     subprocess.run(
         [
             sys.executable,
@@ -404,6 +464,8 @@ def test_train_baselines_and_evaluate_benchmark_end_to_end(tmp_path: Path) -> No
             "12",
             "--har-fit-samples",
             "128",
+            "--gbdt-fit-samples",
+            "128",
             "--bootstrap-reps",
             "200",
             "--output-dir",
@@ -429,14 +491,16 @@ def test_train_baselines_and_evaluate_benchmark_end_to_end(tmp_path: Path) -> No
     payload = json.loads(results_json.read_text(encoding="utf-8"))
     assert len(payload["skipped_checkpoints"]) == 1
     models = {m["name"]: m for m in payload["models"]}
-    assert len(models) == 8
+    assert len(models) == 9
     for classical in (
         "sticky_strike_persistence",
         "har_rv_ar1_linear",
         "pca_factor_var",
         "calibrated_ssvi_ar1",
+        "gbdt_lightgbm_har_pca",
     ):
         assert classical in models
+    assert models["gbdt_lightgbm_har_pca"]["family"] == "baseline_tabular"
 
     # Verify 0.00% arbitrage on NAVL-AW-JEPA primary and Calibrated SSVI
     primary_name = payload["primary_name"]

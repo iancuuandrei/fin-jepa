@@ -2,11 +2,12 @@
 
 Automatically:
 1. Builds the EXACT purged walk-forward Train / Val / Test splits on compiled shards (or synthetic);
-2. Fits 4 zero-GPU classical baselines strictly on the purged Train split:
+2. Fits 5 zero-GPU classical / tabular baselines strictly on the purged Train split:
    - Sticky-Strike Persistence (exact carry-forward + strike interpolation, 0 params)
    - Authentic Multi-Scale Corsi HAR-RV (5m / 1h / 1d / 1w) + AR(1) Linear Surface
    - Cont & da Fonseca Factor PCA + Horizon VAR(1)
    - Point-in-Time Hard-Valid Calibrated Gatheral-Jacquier SSVI (0.00% arb) + AR(1)
+   - LightGBM Tabular GBDT (56 causal HAR + masked PCA/GEX/micro features, early-stopped)
 3. Auto-discovers & SHA-256 verifies all checkpoints from ``--checkpoints-dir`` (optionally
    filtered via ``--only-subdirs``), safely skipping any stale/incompatible legacy checkpoint
    instead of crashing;
@@ -46,6 +47,7 @@ from fin_jepa.eval.benchmark import (
 from fin_jepa.models.baselines import (
     CalibratedSSVIBaseline,
     HARRVLinearSurfaceBaseline,
+    LightGBMTabularBaseline,
     PCASurfaceVARBaseline,
     StickyStrikePersistenceBaseline,
     SupervisedSameBackboneBaseline,
@@ -372,9 +374,10 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
             flush=True,
         )
 
-    # 2. Evaluate 4 zero-GPU classical baselines (fitted strictly on purged Train split!)
+    # 2. Evaluate 5 zero-GPU classical & tabular GBDT baselines (fitted strictly on purged Train!)
     if not args.skip_classical_baselines:
         fit_samples = min(int(args.har_fit_samples), max(64, train_batcher.valid_origins))
+        gbdt_fit_samples = min(int(args.gbdt_fit_samples), max(64, train_batcher.valid_origins))
         classical_specs: list[tuple[str, str, nn.Module]] = [
             (
                 "sticky_strike_persistence",
@@ -402,6 +405,15 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
                 .to(device)
                 .fit_from_batcher(train_batcher, num_samples=fit_samples, seed=int(args.seed)),
             ),
+            (
+                "gbdt_lightgbm_har_pca",
+                "baseline_tabular",
+                LightGBMTabularBaseline(n_horizons=len(horizons), grid=grid)
+                .to(device)
+                .fit_from_batcher(
+                    train_batcher, num_samples=gbdt_fit_samples, seed=int(args.seed)
+                ),
+            ),
         ]
         for c_name, c_fam, c_mod in classical_specs:
             b_cls = evaluate_model_on_batcher(
@@ -421,6 +433,25 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
             bundles.append(b_cls)
             if asset_batchers:
                 _eval_per_asset(c_mod, c_name, c_fam, bf16_flag=False)
+            extra_info: dict[str, Any] = {}
+            if isinstance(c_mod, LightGBMTabularBaseline):
+                extra_info["total_tree_leaves"] = c_mod.total_tree_leaves
+            print(
+                json.dumps(
+                    {
+                        "event": "evaluated",
+                        "name": c_name,
+                        "family": c_fam,
+                        "iv_rmse_pct": round(b_cls.metrics.iv_rmse_pct, 4),
+                        "cal_arb_pct": round(b_cls.metrics.cal_arb_pct, 3),
+                        "bfly_arb_pct": round(b_cls.metrics.bfly_arb_pct, 3),
+                        "tail_stress_auroc": round(b_cls.metrics.tail_stress_auroc, 4),
+                        "hedge_pnl_rmse": round(b_cls.metrics.hedge_pnl_rmse, 4),
+                        **extra_info,
+                    }
+                ),
+                flush=True,
+            )
             del c_mod
             gc.collect()
             if torch.cuda.is_available():
@@ -526,6 +557,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--hedge-episode-len", type=int, default=13)
     parser.add_argument("--hedge-step-stride", type=int, default=12)
     parser.add_argument("--har-fit-samples", type=int, default=8192)
+    parser.add_argument("--gbdt-fit-samples", type=int, default=16384)
     parser.add_argument("--bootstrap-reps", type=int, default=10_000)
     parser.add_argument("--bootstrap-folds", type=int, default=4)
     parser.add_argument("--block-len", type=int, default=15)

@@ -1,6 +1,6 @@
 """External domain baselines & controlled ablations for publishable NAVL-AW-JEPA benchmarking.
 
-Implements 7 rigorous baselines sharing the exact same tensor inputs and evaluation contract:
+Implements 8 rigorous baselines sharing the exact same tensor inputs and evaluation contract:
 1. ``StickyStrikePersistenceBaseline`` (0 params): exact carry-forward persistence over the
    context window with linear log-moneyness interpolation ONLY for cells never seen in context.
 2. ``HARRVLinearSurfaceBaseline`` (classical econometrics, 0 GPU): authentic multi-scale
@@ -10,12 +10,16 @@ Implements 7 rigorous baselines sharing the exact same tensor inputs and evaluat
    log total variance + ridge-regularized horizon factor VAR(1) + Corsi HAR liquidity readout.
 4. ``CalibratedSSVIBaseline`` (quant practitioner baseline, 0 GPU): point-in-time hard-valid
    Gatheral-Jacquier SSVI calibration (0.00% static arbitrage) + train-fitted AR(1) theta drift.
-5. ``SupervisedSameBackboneBaseline`` (~9.72M params, exact controlled Ablation A4): identical
+5. ``LightGBMTabularBaseline`` (strong nonlinear tabular GBDT, 0 GPU): multi-output LightGBM
+   ensemble over 56 strictly causal features (Corsi HAR, masked PCA surface factors & momentum,
+   ATM term slope, wing skew, masked Dealer GEX, and microstructure stats) with purged
+   chronological early stopping inside Train, predicting residual PCA surface shifts & liquidity.
+6. ``SupervisedSameBackboneBaseline`` (~9.72M params, exact controlled Ablation A4): identical
    WNO+SSM encoder, Laplace-Lift MoE predictor, Hard SSVI head, and liquidity head as
    ``NAVLAWJEPA``, trained purely supervised (NO EMA target, NO PolarReg, NO OU-GMM/AW2).
-6. ``SupervisedTransformerBaseline`` (~9.68M params): parameter-matched Pre-LN dense MHSA
+7. ``SupervisedTransformerBaseline`` (~9.68M params): parameter-matched Pre-LN dense MHSA
    Transformer with optional unconstrained MLP or Hard SSVI surface head.
-7. ``UnconstrainedMLPJEPA`` (~9.76M params, Ablation A3): exact ``NAVLAWJEPA`` backbone with
+8. ``UnconstrainedMLPJEPA`` (~9.76M params, Ablation A3): exact ``NAVLAWJEPA`` backbone with
    the Hard SSVI head replaced by an unconstrained positive MLP decoder (zero SSVI grad leak).
 """
 
@@ -24,7 +28,10 @@ from __future__ import annotations
 import dataclasses
 import math
 from dataclasses import dataclass
+from typing import Any
 
+import lightgbm as lgb
+import numpy as np
 import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
@@ -619,6 +626,433 @@ class CalibratedSSVIBaseline(nn.Module):
         liq_pred = torch.einsum("bf,fhc->bhc", feats, self.liq_weights.float())
         return {
             "w_ctx_hat": w_ctx_hat,
+            "w_fut_hat": w_fut_hat,
+            "liquidity_pred": liq_pred,
+        }
+
+
+class LightGBMTabularBaseline(nn.Module):
+    """Strong nonlinear tabular GBDT baseline (LightGBM) over strictly causal domain features.
+
+    Extracts 56 strictly causal, zero-mask-leakage tabular features per window:
+    - 11 Corsi HAR multi-scale features (5m/1h/1d/1w RV & spread, signed flow, GEX, spot ret);
+    - 6 current SVD PCA factors of masked carry-forward log total variance + 6 context-momentum
+      deltas across the context window;
+    - 5 surface geometry summaries (ATM short/mid/long log-w, term slope, wing skew) + 1 mask
+      coverage fraction + 3 strictly masked Dealer GEX summaries (last mean, ctx mean, ctx std);
+    - 24 microstructure context summaries (last-bar mean, last-bar std, and last-minus-ctx mean
+      across all 8 order-flow channels).
+
+    Fits 4*K LightGBM boosters predicting residual PCA surface innovations ``Delta f_{t+h}``
+    (preserving exact observed strikes while applying nonlinear multi-horizon surface shifts) and
+    4*2 LightGBM boosters predicting future log realized-vol and spread shocks, using a purged
+    chronological 85/15 internal Train split for early stopping (zero Val/Test leakage).
+    """
+
+    pca_mean: Tensor  # (N_k * N_tau,)
+    pca_components: Tensor  # (K, N_k * N_tau)
+
+    def __init__(
+        self,
+        n_horizons: int = 4,
+        n_factors: int = 6,
+        grid: SurfaceGrid | None = None,
+        *,
+        num_boost_round: int = 300,
+        early_stopping_rounds: int = 25,
+        learning_rate: float = 0.05,
+        num_leaves: int = 31,
+        n_jobs: int = -1,
+    ) -> None:
+        super().__init__()
+        self.n_horizons = int(n_horizons)
+        self.n_factors = int(n_factors)
+        self.grid = grid or SurfaceGrid()
+        self.num_boost_round = int(num_boost_round)
+        self.early_stopping_rounds = int(early_stopping_rounds)
+        self.learning_rate = float(learning_rate)
+        self.num_leaves = int(num_leaves)
+        self.n_jobs = int(n_jobs)
+        self.sticky = StickyStrikePersistenceBaseline(n_horizons=n_horizons, grid=self.grid)
+        flat_dim = self.grid.n_k * self.grid.n_tau
+        self.register_buffer("pca_mean", torch.zeros(flat_dim))
+        self.register_buffer("pca_components", torch.eye(self.n_factors, flat_dim))
+        self._surf_boosters: list[list[Any]] = []
+        self._liq_boosters: list[list[Any]] = []
+        self.total_tree_leaves: int = 0
+        self._is_fitted: bool = False
+
+    def _extract_tabular_features(
+        self,
+        context_surface: Tensor,
+        context_micro: Tensor,
+        *,
+        surface_mask: Tensor | None = None,
+        har_features: Tensor | None = None,
+    ) -> tuple[Tensor, Tensor, Tensor]:
+        """Extract strictly causal, zero-mask-leakage (B, 56) tabular features + (w_cur, log_w)."""
+        base = self.sticky(context_surface, context_micro, surface_mask=surface_mask)
+        w_cur = base["w_ctx_hat"]  # (B, N_k, N_tau)
+        b, t_ctx, _, n_k, n_tau = context_surface.shape
+        device = w_cur.device
+
+        log_w_cur = torch.log(w_cur.clamp_min(1e-7))  # (B, N_k, N_tau)
+        log_cur_flat = log_w_cur.flatten(1)
+        f_cur = (log_cur_flat - self.pca_mean) @ self.pca_components.T  # (B, K)
+
+        # Strictly masked early-half context PCA factors for surface momentum (0 mask leakage)
+        half_t = max(1, t_ctx // 2)
+        early_mask = surface_mask[:, :half_t] if surface_mask is not None else None
+        w_early = self.sticky(
+            context_surface[:, :half_t],
+            context_micro[:, :half_t],
+            surface_mask=early_mask,
+        )["w_ctx_hat"]
+        log_early_flat = torch.log(w_early.clamp_min(1e-7)).flatten(1)
+        f_early = (log_early_flat - self.pca_mean) @ self.pca_components.T
+        f_delta = f_cur - f_early  # (B, K)
+
+        # Domain surface geometry from carry-forward w_cur
+        k_grid = self.grid.k_tensor(device=device, dtype=torch.float32)
+        atm_idx = int(torch.argmin(k_grid.abs()).item())
+        put_idx = max(0, atm_idx - max(1, n_k // 4))
+        call_idx = min(n_k - 1, atm_idx + max(1, n_k // 4))
+        mid_tau = n_tau // 2
+        atm_short = log_w_cur[:, atm_idx, 0]
+        atm_mid = log_w_cur[:, atm_idx, mid_tau]
+        atm_long = log_w_cur[:, atm_idx, -1]
+        term_slope = atm_long - atm_short
+        wing_skew = log_w_cur[:, put_idx, mid_tau] - log_w_cur[:, call_idx, mid_tau]
+
+        # Strictly masked Dealer GEX channel (channel 1) + last-bar observation coverage
+        obs_bool = (
+            (surface_mask > 0.5) if surface_mask is not None else (context_surface[:, :, 0] > 1e-6)
+        )
+        obs_f = obs_bool.float()
+        gex_raw = context_surface[:, :, 1].float()
+        gex_masked = torch.where(obs_bool, gex_raw, torch.zeros_like(gex_raw))
+        obs_last_cnt = obs_f[:, -1].sum(dim=(-2, -1)).clamp_min(1.0)
+        obs_ctx_cnt = obs_f.sum(dim=(1, 2, 3)).clamp_min(1.0)
+        gex_last_mean = gex_masked[:, -1].sum(dim=(-2, -1)) / obs_last_cnt
+        gex_ctx_mean = gex_masked.sum(dim=(1, 2, 3)) / obs_ctx_cnt
+        gex_diff_sq = ((gex_masked - gex_ctx_mean.view(b, 1, 1, 1)) ** 2) * obs_f
+        gex_ctx_std = torch.sqrt(gex_diff_sq.sum(dim=(1, 2, 3)) / obs_ctx_cnt + 1e-8)
+        obs_last_frac = obs_f[:, -1].mean(dim=(-2, -1))
+
+        surf_geom = torch.stack(
+            (
+                atm_short,
+                atm_mid,
+                atm_long,
+                term_slope,
+                wing_skew,
+                obs_last_frac,
+                gex_last_mean,
+                gex_ctx_mean,
+                gex_ctx_std,
+            ),
+            dim=-1,
+        )  # (B, 9)
+
+        # Microstructure context summaries (all 8 channels: last mean, last std, momentum)
+        m = context_micro.float()  # (B, T_ctx, L_sub, C_m)
+        bar_mean = m.mean(dim=2)  # (B, T_ctx, C_m)
+        last_mean = bar_mean[:, -1]
+        last_std = m[:, -1].std(dim=1, unbiased=False)
+        ctx_mean = bar_mean.mean(dim=1)
+        micro_delta = last_mean - ctx_mean
+
+        # Strictly causal Corsi HAR features (drop leading constant intercept col 0)
+        har = (
+            har_features.float()
+            if har_features is not None
+            else HARRVLinearSurfaceBaseline._fallback_context_features(context_micro)
+        )
+        har_nc = har[:, 1:]  # (B, 11)
+
+        feats = torch.cat(
+            (har_nc, f_cur, f_delta, surf_geom, last_mean, last_std, micro_delta), dim=-1
+        )
+        feats = torch.nan_to_num(feats, nan=0.0, posinf=0.0, neginf=0.0)
+        return feats, w_cur, log_w_cur
+
+    def _fit_one_booster(
+        self,
+        x_fit: np.ndarray,
+        y_fit: np.ndarray,
+        x_val: np.ndarray,
+        y_val: np.ndarray,
+        *,
+        seed: int,
+    ) -> Any:
+        n_fit = int(x_fit.shape[0])
+        min_child = max(2, min(40, n_fit // 10))
+        params: dict[str, Any] = {
+            "objective": "regression",
+            "metric": "l2",
+            "boosting_type": "gbdt",
+            "learning_rate": self.learning_rate,
+            "num_leaves": min(self.num_leaves, max(4, n_fit // 4)),
+            "min_child_samples": min_child,
+            "subsample": 0.8,
+            "subsample_freq": 1,
+            "colsample_bytree": 0.8,
+            "reg_alpha": 0.1,
+            "reg_lambda": 1.0,
+            "n_jobs": self.n_jobs,
+            "verbosity": -1,
+            "deterministic": True,
+            "force_col_wise": True,
+            "seed": int(seed),
+            "feature_fraction_seed": int(seed) + 1,
+            "bagging_seed": int(seed) + 2,
+        }
+        dtrain = lgb.Dataset(x_fit, label=y_fit, free_raw_data=False)
+        callbacks: list[Any] = [lgb.log_evaluation(period=0)]
+        valid_sets: list[Any] = []
+        if x_val.shape[0] >= 8 and float(np.std(y_val)) > 1e-10:
+            dval = lgb.Dataset(x_val, label=y_val, reference=dtrain, free_raw_data=False)
+            valid_sets = [dval]
+            callbacks.append(
+                lgb.early_stopping(stopping_rounds=self.early_stopping_rounds, verbose=False)
+            )
+        booster = lgb.train(
+            params,
+            dtrain,
+            num_boost_round=self.num_boost_round,
+            valid_sets=valid_sets or None,
+            callbacks=callbacks,
+        )
+        return booster
+
+    @staticmethod
+    def _count_booster_leaves(booster: Any) -> int:
+        best_it = int(getattr(booster, "best_iteration", 0) or 0)
+        n_trees = best_it if best_it > 0 else int(booster.num_trees())
+        try:
+            dump = booster.dump_model(num_iteration=n_trees)
+            return int(sum(int(t.get("num_leaves", 0)) for t in dump.get("tree_info", [])))
+        except Exception:
+            return n_trees
+
+    @torch.no_grad()
+    def fit_from_batcher(
+        self,
+        train_batcher: GPUResidentVolLiquidityBatcher,
+        *,
+        num_samples: int = 16384,
+        seed: int = 13,
+        chunk_size: int = 2048,
+    ) -> LightGBMTabularBaseline:
+        """Fit SVD PCA basis + multi-horizon LightGBM surface & liquidity ensembles on Train."""
+        gen = torch.Generator(device="cpu").manual_seed(seed + 11)
+        n_orig = int(train_batcher.valid_origins)
+        n_take = min(int(num_samples), max(n_orig, 1))
+        if n_take >= n_orig:
+            origins_cpu = train_batcher.valid_origin_indices_cpu.clone()
+        else:
+            perm = torch.randperm(n_orig, generator=gen)[:n_take]
+            origins_cpu = train_batcher.valid_origin_indices_cpu[perm]
+
+        # Sort sampled Train origins strictly chronologically (by UTC ms timestamp when present)
+        ts_all = train_batcher.bar_timestamps_ms
+        has_ts = ts_all is not None and bool((ts_all > 0).all().item())
+        if has_ts and ts_all is not None:
+            order = torch.argsort(ts_all[origins_cpu], stable=True)
+            origins_cpu = origins_cpu[order]
+            sort_keys = ts_all[origins_cpu].numpy().astype(np.int64)
+            purge_gap = max(train_batcher.horizons) * max(train_batcher.bar_minutes, 1) * 60_000
+        else:
+            origins_cpu, _ = torch.sort(origins_cpu)
+            sort_keys = origins_cpu.numpy().astype(np.int64)
+            purge_gap = max(train_batcher.horizons)
+
+        # Purged chronological 85/15 split inside Train for leak-free LightGBM early stopping
+        val_start = max(16, int(round(0.85 * n_take)))
+        if val_start >= n_take - 8:
+            val_start = max(8, int(round(0.80 * n_take)))
+        val_cutoff_key = int(sort_keys[min(val_start, n_take - 1)]) - int(purge_gap)
+        fit_mask = sort_keys <= val_cutoff_key
+        if int(fit_mask.sum()) < max(16, int(0.50 * n_take)):
+            # Tiny synthetic batcher fallback without purge starvation
+            fit_idx = np.arange(0, val_start, dtype=np.int64)
+        else:
+            fit_idx = np.nonzero(fit_mask)[0].astype(np.int64)
+        val_idx = np.arange(val_start, n_take, dtype=np.int64)
+
+        dev = train_batcher.device
+        mask_gen = torch.Generator(device=dev).manual_seed(seed + 37)
+
+        # Pass 1: collect carry-forward log-w on fit slice ONLY to fit SVD PCA without val leak
+        log_cur_chunks: list[Tensor] = []
+        w_cur_all: list[Tensor] = []
+        fut_w_all: list[Tensor] = []
+        fut_liq_all: list[Tensor] = []
+        saved_masks: list[Tensor] = []
+
+        for s in range(0, n_take, chunk_size):
+            e = min(s + chunk_size, n_take)
+            o_chunk_cpu = origins_cpu[s:e]
+            o_chunk = o_chunk_cpu.to(device=dev)
+            ctx_idx = o_chunk.unsqueeze(1) + train_batcher.ctx_offsets.unsqueeze(0)
+            fut_idx = o_chunk.unsqueeze(1) + train_batcher.fut_offsets.unsqueeze(0)
+            cur_idx = o_chunk + (train_batcher.context_steps - 1)
+
+            ctx_surf = train_batcher.surfaces[ctx_idx]
+            ctx_obs = train_batcher.observed_mask[ctx_idx]
+            ctx_micro = train_batcher.micro[ctx_idx]
+            fut_surf = train_batcher.surfaces[fut_idx]
+
+            rand_keep = (
+                torch.rand(ctx_obs.shape, device=dev, generator=mask_gen)
+                < (1.0 - train_batcher.mask_ratio)
+            ).to(train_batcher.dtype)
+            s_mask = ctx_obs * rand_keep
+            saved_masks.append(s_mask.cpu())
+
+            w_c = self.sticky(ctx_surf, ctx_micro, surface_mask=s_mask)["w_ctx_hat"].cpu()
+            w_cur_all.append(w_c)
+            log_cur_chunks.append(torch.log(w_c.clamp_min(1e-7)).flatten(1))
+            fut_w_all.append(fut_surf[:, :, 0].cpu().float())
+
+            log_rv_t = torch.log(
+                train_batcher.spot_vol[fut_idx] / train_batcher.spot_vol[cur_idx].unsqueeze(1)
+            )
+            log_spd_t = torch.log(
+                train_batcher.spreads[fut_idx] / train_batcher.spreads[cur_idx].unsqueeze(1)
+            )
+            fut_liq_all.append(torch.stack((log_rv_t, log_spd_t), dim=-1).cpu().float())
+
+        log_cur_cat = torch.cat(log_cur_chunks, dim=0).double()  # (N, M)
+        w_cur_cat = torch.cat(w_cur_all, dim=0)  # (N, N_k, N_tau)
+        fut_w_cat = torch.cat(fut_w_all, dim=0)  # (N, H, N_k, N_tau)
+        fut_liq_cat = torch.cat(fut_liq_all, dim=0).numpy().astype(np.float32)  # (N, H, 2)
+
+        fit_t = torch.from_numpy(fit_idx)
+        fit_log_cur = log_cur_cat[fit_t]
+        mean_vec = fit_log_cur.mean(dim=0)
+        centered_fit = fit_log_cur - mean_vec
+        _, _, vh = torch.linalg.svd(centered_fit, full_matrices=False)
+        k_eff = min(self.n_factors, int(vh.shape[0]))
+        comps = torch.zeros((self.n_factors, log_cur_cat.shape[1]), dtype=torch.float64)
+        comps[:k_eff] = vh[:k_eff]
+
+        self.pca_mean.copy_(mean_vec.float().to(self.pca_mean.device))
+        self.pca_components.copy_(comps.float().to(self.pca_components.device))
+
+        # Compute residual surface factor targets: Delta f_{t+h} = f_{t+h} - f_t
+        f_cur_all = (log_cur_cat - mean_vec) @ comps.T  # (N, K)
+        y_surf_delta = np.zeros((n_take, self.n_horizons, self.n_factors), dtype=np.float32)
+        for hi in range(self.n_horizons):
+            wf = fut_w_cat[:, hi]
+            wf_filled = torch.where(wf > 1e-6, wf, w_cur_cat)
+            log_fut_flat = torch.log(wf_filled.clamp_min(1e-7)).flatten(1).double()
+            f_fut = (log_fut_flat - mean_vec) @ comps.T
+            y_surf_delta[:, hi, :] = (f_fut - f_cur_all).float().numpy()
+
+        # Pass 2: extract 56-dim strictly causal tabular features using the fitted PCA basis
+        feat_chunks: list[np.ndarray] = []
+        for idx_c, s in enumerate(range(0, n_take, chunk_size)):
+            e = min(s + chunk_size, n_take)
+            o_chunk_cpu = origins_cpu[s:e]
+            o_chunk = o_chunk_cpu.to(device=dev)
+            ctx_idx = o_chunk.unsqueeze(1) + train_batcher.ctx_offsets.unsqueeze(0)
+            ctx_surf = train_batcher.surfaces[ctx_idx]
+            ctx_micro = train_batcher.micro[ctx_idx]
+            s_mask = saved_masks[idx_c].to(device=dev)
+            har_c = compute_causal_har_features(train_batcher, o_chunk_cpu)
+            x_c, _, _ = self._extract_tabular_features(
+                ctx_surf, ctx_micro, surface_mask=s_mask, har_features=har_c
+            )
+            feat_chunks.append(x_c.cpu().numpy().astype(np.float32))
+
+        x_all = np.concatenate(feat_chunks, axis=0)
+        x_fit = x_all[fit_idx]
+        x_val = x_all[val_idx]
+
+        # Fit 4*K surface innovation boosters + 4*2 liquidity shock boosters
+        surf_boosters: list[list[Any]] = []
+        liq_boosters: list[list[Any]] = []
+        total_leaves = 0
+
+        for hi in range(self.n_horizons):
+            row_s: list[Any] = []
+            for ki in range(self.n_factors):
+                b_s = self._fit_one_booster(
+                    x_fit,
+                    y_surf_delta[fit_idx, hi, ki],
+                    x_val,
+                    y_surf_delta[val_idx, hi, ki],
+                    seed=seed + 100 * hi + ki,
+                )
+                row_s.append(b_s)
+                total_leaves += self._count_booster_leaves(b_s)
+            surf_boosters.append(row_s)
+
+            row_l: list[Any] = []
+            for ci in range(2):
+                b_l = self._fit_one_booster(
+                    x_fit,
+                    fut_liq_cat[fit_idx, hi, ci],
+                    x_val,
+                    fut_liq_cat[val_idx, hi, ci],
+                    seed=seed + 1000 + 100 * hi + ci,
+                )
+                row_l.append(b_l)
+                total_leaves += self._count_booster_leaves(b_l)
+            liq_boosters.append(row_l)
+
+        self._surf_boosters = surf_boosters
+        self._liq_boosters = liq_boosters
+        self.total_tree_leaves = int(total_leaves)
+        self._is_fitted = True
+        return self
+
+    @torch.no_grad()
+    def forward(
+        self,
+        context_surface: Tensor,
+        context_micro: Tensor,
+        *,
+        surface_mask: Tensor | None = None,
+        har_features: Tensor | None = None,
+    ) -> dict[str, Tensor]:
+        feats, w_cur, log_w_cur = self._extract_tabular_features(
+            context_surface,
+            context_micro,
+            surface_mask=surface_mask,
+            har_features=har_features,
+        )
+        b, n_k, n_tau = w_cur.shape
+        device = w_cur.device
+        if not self._is_fitted:
+            return {
+                "w_ctx_hat": w_cur,
+                "w_fut_hat": w_cur.unsqueeze(1).expand(b, self.n_horizons, n_k, n_tau).contiguous(),
+                "liquidity_pred": torch.zeros(
+                    (b, self.n_horizons, 2), device=device, dtype=torch.float32
+                ),
+            }
+
+        x_np = feats.cpu().numpy().astype(np.float32)
+        df_np = np.zeros((b, self.n_horizons, self.n_factors), dtype=np.float32)
+        liq_np = np.zeros((b, self.n_horizons, 2), dtype=np.float32)
+
+        for hi in range(self.n_horizons):
+            for ki in range(self.n_factors):
+                df_np[:, hi, ki] = self._surf_boosters[hi][ki].predict(x_np)
+            for ci in range(2):
+                liq_np[:, hi, ci] = self._liq_boosters[hi][ci].predict(x_np)
+
+        df_t = torch.from_numpy(df_np).to(device=device, dtype=torch.float32)
+        delta_log_w = torch.einsum("bhk,km->bhm", df_t, self.pca_components).view(
+            b, self.n_horizons, n_k, n_tau
+        )
+        log_fut = (log_w_cur.unsqueeze(1) + delta_log_w).clamp(-16.0, 4.0)
+        w_fut_hat = torch.exp(log_fut).clamp_min(1e-7)
+        liq_pred = torch.from_numpy(liq_np).to(device=device, dtype=torch.float32)
+        return {
+            "w_ctx_hat": w_cur,
             "w_fut_hat": w_fut_hat,
             "liquidity_pred": liq_pred,
         }

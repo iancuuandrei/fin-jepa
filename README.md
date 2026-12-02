@@ -76,8 +76,8 @@ All evaluation runs on strictly purged chronological out-of-sample splits (`end_
 
 - **Archived v1 Baseline ([`results/v1_btc2024/`](results/v1_btc2024/)):** 17-model single-asset BTC 2024 sweep (Deribit + Binance). Confirmed **0.00%** static arbitrage across all SSVI models (vs 12.99%-18.87% butterfly violations for unconstrained neural decoders) and identified four bottlenecks addressed in v2: rigid 3-parameter global SSVI skew, short 40-minute receptive field vs 7-day HAR, unanchored calm-bar hedging turnover, and over-weighted `PolarReg` (`0.50 -> 0.05`).
 - **Active v2 Sweeps:**
-  - **Crypto Multi-Asset (`BTC + ETH`, 2024-01 to 2025-06, 36 shards):** 11-job queue in [`configs/v2_queue_8m.yaml`](configs/v2_queue_8m.yaml) (3-seed primary + A1/A3/A4/A5 ablations + HAR-matched neural and econometric baselines).
-  - **US Equities (`SPY + QQQ`, 2024-08 to 2024-11 RTH, 8 Databento OPRA + ITCH shards):** 11-job queue in [`configs/v2_queue_equities_8m.yaml`](configs/v2_queue_equities_8m.yaml) (`78` RTH bars/day, `19,656` bars/year).
+  - **Crypto Multi-Asset (`BTC + ETH`, 2024-01 to 2025-06, 36 shards):** 11-job neural queue in [`configs/v2_queue_8m.yaml`](configs/v2_queue_8m.yaml) + 5 zero-GPU baselines (`Sticky-Strike`, `HAR-RV`, `PCA-VAR`, `Calibrated SSVI`, `LightGBM GBDT`) = 16-model benchmark.
+  - **US Equities (`SPY + QQQ`, 2024-08 to 2024-11 RTH, 8 Databento OPRA + ITCH shards):** 11-job neural queue in [`configs/v2_queue_equities_8m.yaml`](configs/v2_queue_equities_8m.yaml) (`78` RTH bars/day, `19,656` bars/year) + 5 zero-GPU baselines = 16-model benchmark.
 
 ## Native Acceleration
 
@@ -101,7 +101,7 @@ pip install -e ".[dev]"
 # Compile C++20 + OpenMP shared library (~1s)
 python native/build_native.py --force
 
-# Run static checks and all 60 tests
+# Run static checks and all 61 tests
 ruff check src tests scripts native
 mypy src
 pytest -v
@@ -152,7 +152,7 @@ fin-jepa/
 │   ├── native/                      # Typed ctypes bindings with pure-Python fallbacks
 │   ├── runtime/                     # Atomic I/O, SHA-256 checkpoints, RNG restoration, retry/pause guards
 │   └── surface/                     # Hard SSVI & Extended SSVI projections, Durrleman audit, Greeks, GEX
-└── tests/                           # 60 unit, gradcheck, causality, arbitrage, and resume tests
+└── tests/                           # 61 unit, gradcheck, causality, arbitrage, and resume tests
 ```
 
 ## Citation
