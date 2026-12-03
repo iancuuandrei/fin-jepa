@@ -2,10 +2,9 @@
 
 # Fin-JEPA
 
-**No-Arbitrage Volatility-Liquidity Adapted-Wasserstein Joint-Embedding Predictive Architecture**
+**A Polar-regularized financial world model that predicts `0.00%`-arbitrage options volatility surfaces and liquidity stress — preserving 81.5% latent rank where isotropic `SIGReg` collapses to 28.7%.**
 
-*A multimodal financial world model coupling 2D options implied-volatility surfaces and order-book liquidity under dealer gamma feedback.*
-
+[![Paper PDF](https://img.shields.io/badge/Paper-Preprint%20PDF-B31B1B?logo=adobeacrobatreader&logoColor=white)](paper/main.pdf)
 [![CI](https://github.com/iancuuandrei/fin-jepa/actions/workflows/ci.yml/badge.svg)](https://github.com/iancuuandrei/fin-jepa/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![PyTorch 2.4+](https://img.shields.io/badge/PyTorch-2.4%2B-EE4C2C?logo=pytorch&logoColor=white)](pyproject.toml)
@@ -14,169 +13,166 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-2ea44f)](LICENSE)
 
 <p>
-  <a href="docs/MATHEMATICAL_MODEL.md"><strong>Mathematical Model</strong></a> &nbsp;&middot;&nbsp;
-  <a href="docs/ARCHITECTURE_SPEC.md"><strong>Architecture Spec</strong></a> &nbsp;&middot;&nbsp;
-  <a href="docs/DATA_AND_LEAKAGE_CONTRACT.md"><strong>Data &amp; Leakage Contract</strong></a> &nbsp;&middot;&nbsp;
-  <a href="results/README.md"><strong>Benchmarks</strong></a> &nbsp;&middot;&nbsp;
-  <a href="https://colab.research.google.com/github/iancuuandrei/fin-jepa/blob/main/notebooks/01_colab_free_cpu_data_etl.ipynb"><strong>Crypto ETL</strong></a> &nbsp;&middot;&nbsp;
-  <a href="https://colab.research.google.com/github/iancuuandrei/fin-jepa/blob/main/notebooks/03_databento_us_equities_etl.ipynb"><strong>Equities ETL</strong></a> &nbsp;&middot;&nbsp;
-  <a href="https://colab.research.google.com/github/iancuuandrei/fin-jepa/blob/main/notebooks/02_colab_blackwell_gpu_train.ipynb"><strong>GPU Train</strong></a>
+  <a href="#results-cross-market-16-model-benchmark"><strong>Results</strong></a> &nbsp;&middot;&nbsp;
+  <a href="paper/main.pdf"><strong>Paper (PDF)</strong></a> &nbsp;&middot;&nbsp;
+  <a href="#how-it-works"><strong>How It Works</strong></a> &nbsp;&middot;&nbsp;
+  <a href="#quickstart"><strong>Quickstart</strong></a> &nbsp;&middot;&nbsp;
+  <a href="docs/MATHEMATICAL_MODEL.md"><strong>Math</strong></a> &nbsp;&middot;&nbsp;
+  <a href="https://colab.research.google.com/github/iancuuandrei/fin-jepa/blob/main/notebooks/02_colab_blackwell_gpu_train.ipynb"><strong>Run on Colab</strong></a>
 </p>
 
 </div>
 
 ---
 
-## Overview
+## What Is Fin-JEPA?
 
-`fin-jepa` models **implied-volatility surfaces, liquidity stress, and dealer-driven regime shifts** rather than directional spot returns.
+Intraday spot price returns are close to noise, making raw price prediction an ill-posed target for deep learning. **Market risk and liquidity**, however, obey tight physical and economic constraints: options prices must form an arbitrage-free 2D implied-volatility surface across strikes and maturities, and options dealers continuously hedge their gamma exposure in the underlying order book — dampening moves when long gamma (`GEX > 0`) and amplifying liquidity dry-ups when short gamma (`GEX < 0`).
 
-Instead of predicting noisy price returns under point MSE, `NAVL-AW-JEPA` (`9.74M` trainable parameters in v2 `base_8m`) compresses coupled 2D total-variance surfaces, high-frequency order-book microstructure, and strictly causal 7-day multi-scale HAR summaries into a continuous 64-D latent state, predicting multi-horizon conditional distributions (`+5m` to `+5h`) that decode directly into **provably arbitrage-free implied-volatility surfaces (0.00% calendar and butterfly violations)** and **liquidity stress forecasts**.
+**`NAVL-AW-JEPA`** (`9.74M` trainable parameters) is a multimodal Joint-Embedding Predictive Architecture that couples both markets in one continuous 64-D world model (`+5m` to `+5h` horizons) using three targeted mechanisms:
 
-## Architecture (v2)
+1. **Polar Marginal Regularization (`PolarReg`):** Replaces isotropic Gaussian regularization (`SIGReg`) with separate radial ($\chi_{64}$) and spherical ($\mathbb{S}^{63}$) marginal matching (Das & Chaudhari, `arXiv:2611.31216`). Because norm and direction are never forced to be independent, vector length $\|z_t\|_2$ naturally tracks market stress intensity while angular direction encodes market regime.
+2. **Hard Per-Tenor Extended SSVI (`eSSVI`):** Projects predicted latent states through a differentiable box-cone Gatheral–Jacquier surface head in FP32, guaranteeing **`0.00%` calendar and `0.00%` butterfly static arbitrage** by construction across every strike and expiry.
+3. **Rough-Memory Bicausal Dynamics (`Laplace-Lift MoE + ou_gmm`):** Propagates power-law volatility memory via 4 regime experts (16 exponential poles each) trained with a closed-form Coupled-OU Gaussian mixture likelihood — a certified upper bound on the bicausal adapted 2-Wasserstein distance ($\mathcal{AW}_2^2$).
 
-```mermaid
-flowchart LR
-    A["Options Surface +<br/>Order Flow + 7d HAR"] --> B["Multimodal Encoder<br/>2D WNO + LogSig SSM"]
-    B --> C["64-D Latent State<br/>PolarReg (0.05)"]
-    C --> D["Regime Predictor<br/>Laplace-Lift MoE (ou_gmm)"]
-    D --> E["Hard Extended SSVI<br/>Per-Tenor eSSVI (0.00% Arb)"]
-    D --> F["Liquidity & Regime<br/>Stress Forecast"]
-    C -.->|"Frozen"| G["16x Sparse Transcoder<br/>Post-Hoc Circuits"]
-```
+Everything in this repository — PyTorch world model, fused Triton GPU kernels, zero-dependency C++20/OpenMP ETL & bootstrap engine, 62 automated tests, single-click Colab notebooks, and the complete 24-page preprint ([`paper/main.pdf`](paper/main.pdf)) — runs on a **single GPU**.
 
-Core components:
+---
 
-- **Coupled Multimodal Encoder (`src/fin_jepa/models/encoders.py`):** Tucker-factorized 2D Wavelet-Fourier Neural Operator (`SpectralConv2d` + Haar detail filters) over the `(k, tau)` implied-variance / dealer-GEX grid, paired with parameter-free Haar scattering, depth-2 Levy areas, and a real-diagonal selective SSM over Kyle-Obizhaeva normalized order flow.
-- **Strictly Causal Multi-Scale HAR Context (`src/fin_jepa/data/memmap_store.py`):** Precomputes causal 5m / 1h / 1d / 1w realized volatility, spread, OFI, and GEX summaries (`context_har`) injected identically into `NAVL-AW-JEPA` and all neural baselines for fair comparison.
-- **Hard Static No-Arbitrage Projection (`src/fin_jepa/surface/no_arbitrage.py`):** Decodes future surfaces in FP32 via a differentiable per-tenor Extended SSVI head (`HardESSVISurfaceHead`, Corbetta-Cohort-Laachir-Martini / Hendriks-Martini box-cone parameterization) with masked causal ATM anchor modulation, enforcing **0.00%** calendar and Durrleman butterfly arbitrage violations by construction.
-- **Polar Marginal Regularization (`src/fin_jepa/losses/polar_reg.py`):** Matches radial ($\chi_d$) and angular ($\mathbb{S}^{d-1}$) marginals separately (`polar_weight = 0.05` in v2) without forcing norm-direction independence, alongside `SIGReg` and `RDMReg` for ablation A1.
-- **Bicausal Multi-Horizon Dynamics (`src/fin_jepa/losses/ou_likelihood.py`, `adapted_sinkhorn.py`):** Primary closed-form Coupled-OU Mixture Likelihood (`ou_gmm`) derived from the Laplace-Lift decay poles (exact cross-horizon Cholesky covariance across all 4 horizons, bounding $\mathcal{AW}_2^2$ via the bicausal Talagrand inequality), with empirical debiased Adapted-Sinkhorn (`aw2`), marginal `w2`, and `mse` retained for ablation A2.
-- **Post-Hoc Sparse Interpretability (`src/fin_jepa/models/transcoder.py`):** Freezes the continuous world model and fits an extrinsic 16x JumpReLU temporal transcoder to extract sparse transition features without constraining predictive geometry.
+## Results: Cross-Market 16-Model Benchmark
 
-Detailed derivations and contracts are documented in:
-- [`docs/MATHEMATICAL_MODEL.md`](docs/MATHEMATICAL_MODEL.md)
-- [`docs/ARCHITECTURE_SPEC.md`](docs/ARCHITECTURE_SPEC.md)
-- [`docs/DATA_AND_LEAKAGE_CONTRACT.md`](docs/DATA_AND_LEAKAGE_CONTRACT.md)
+We evaluate **16 models** (11 neural configurations across 3 primary seeds + a 56-feature causal **LightGBM GBDT** + 4 classical quant/econometric baselines) on strictly purged chronological out-of-sample splits across two distinct real markets:
 
-## Scaling Presets
+- **24/7 Crypto Options (`BTC + ETH`, 2024-01 to 2025-06):** 36 Deribit + Binance Vision shards (`235,910` train / `47,030` val / `31,480` test origins; `3,750` steps × `1024`).
+- **U.S. Equity Index Options (`SPY + QQQ`, 2024-08 to 2024-11 RTH):** 8 Databento `OPRA.PILLAR` + `XNAS.ITCH` shards (`9,704` train / `1,834` val / `1,313` test origins; `1,000` steps × `512`).
 
-Verified via `python -m fin_jepa.cli inspect-presets`:
+![Cross-market PolarReg vs SIGReg vs NoReg validation](results/figures/fig2_polarreg_geometry.png)
 
-| Preset | `d_model` | `d_lat` | WNO / SSM Layers | Experts (Top-2) | Trainable Params (v1 SSVI) | Trainable Params (v2 eSSVI + HAR) |
-|---|---:|---:|---:|---:|---:|---:|
-| `tiny` | 64 | 32 | 2 / 2 | 2 | `0.50M` | `0.51M` |
-| `small_2m` | 128 | 48 | 3 / 3 | 4 | `2.65M` | `2.67M` |
-| `base_8m` *(primary)* | 224 | 64 | 4 / 4 | 4 | `9.72M` | `9.74M` |
-| `large_24m` | 352 | 64 | 6 / 6 | 8 | `34.06M` | `34.09M` |
+### Benchmark Summary
 
-## Empirical Benchmark Results (v2 Cross-Market)
+| Model (16-Model Suite) | Crypto IV% ↓ | Crypto Arb% ↓ | Crypto RV R² ↑ | Crypto Rank / 64 | Equities IV% ↓ | Equities Arb% ↓ | Equities RV R² ↑ | Equities Rank / 64 | Takeaway |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| **`NAVL-AW-JEPA` (Primary, 3-seed)** | **`10.11 ± 0.03`** | **`0.00`** | **`+0.333 ± 0.010`** | **`52.2 / 64`** | **`15.90 ± 0.01`** | **`0.00`** | **`+0.238 ± 0.019`** | **`50.1 / 64`** | **0% arb, full rank, 6/6 positive stress $\rho$** |
+| **Ablation A1: `SIGReg` (isotropic)** | `10.07` | `0.00` | `+0.315` | `18.4 / 64` | `16.34` | `0.00` | `+0.134` | `28.1 / 64` | Severe collapse + negative stress $\rho$ on both |
+| **Ablation A1: `NoReg`** | `10.11` | `0.00` | `+0.324` | `18.2 / 64` | `16.39` | `0.00` | `+0.141` | `28.2 / 64` | Loses to `PolarReg` (`p_H = 0.0015` on both) |
+| **Ablation A4: Supervised (`eSSVI`)** | `9.91` | `0.00` | `+0.245` | — | `15.49` | `0.00` | `+0.311` | — | JEPA wins big on 236k crypto (`+9.2` pts RV R²) |
+| **`Transformer + eSSVI`** | `10.55` | `0.00` | `+0.253` | — | `15.93` | `0.00` | `+0.242` | — | Constrained WNO+SSM beats dense attention on crypto |
+| **`Transformer + MLP` (unconstrained)** | `8.15` | `22.01` | `+0.301` | — | `3.74` | `32.47` | `+0.157` | — | Massive static arb; worst crypto hedging (`0.401`) |
+| **`LightGBM GBDT` (56 causal feats)** | `12.26` | `19.45` | **`+0.361`** | — | `8.10` | `26.70` | **`+0.406`** | — | Leads 1D scalar RV; loses crypto 2D IV & violates arb |
+| **`HAR-RV AR(1)` Linear** | `13.15` | `12.98` | `+0.336` | — | `9.84` | `25.65` | `+0.374` | — | Strong 1D vol baseline; arbitrage-violating surface |
+| **`Calibrated SSVI` (0% arb quant)** | `14.66` | `0.00` | `+0.335` | — | `22.74` | `0.00` | `+0.370` | — | `NAVL-AW-JEPA` cuts IV RMSE by **-31% / -30%** |
 
-All evaluation runs on strictly purged chronological out-of-sample splits (`end_keys < val_start_key < test_start_key`) with real-price Delta-Vega hedging (`CVaR-95`, RMSE, half-spread costs) and 10,000-replicate fold-stratified C++20 moving-block bootstrap with Holm-Bonferroni correction. Full 16-model tables, LaTeX exports, and training ledgers are archived in [`results/README.md`](results/README.md).
+### Key Findings
 
-| Model (16-Model Cross-Market Suite) | Crypto `BTC+ETH` IV RMSE (%) | Crypto Arb (%) | Crypto `RV R^2` | Crypto Eff. Rank | Equities `SPY+QQQ` IV RMSE (%) | Equities Arb (%) | Equities `RV R^2` | Equities Eff. Rank |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| **NAVL-AW-JEPA Primary (3-seed)** | **10.11 ± 0.03** | **0.00** | **+0.333 ± 0.010** | **52.2 / 64** | **15.90 ± 0.01** | **0.00** | **+0.238 ± 0.019** | **50.1 / 64** |
-| Ablation A1: `SIGReg` (isotropic) | 10.07 | 0.00 | +0.315 | 18.4 / 64 | 16.34 | 0.00 | +0.134 | 28.1 / 64 |
-| Ablation A1: `NoReg` | 10.11 | 0.00 | +0.324 | 18.2 / 64 | 16.39 | 0.00 | +0.141 | 28.2 / 64 |
-| Ablation A4: Supervised (`eSSVI`) | 9.91 | 0.00 | +0.245 | — | 15.49 | 0.00 | +0.311 | — |
-| `Transformer + eSSVI` | 10.55 | 0.00 | +0.253 | — | 15.93 | 0.00 | +0.242 | — |
-| `Transformer + MLP` (unconstrained) | 8.15 | 22.01 | +0.301 | — | 3.74 | 32.47 | +0.157 | — |
-| `LightGBM GBDT` (`HAR+PCA`) | 12.26 | 19.45 | +0.361 | — | 8.10 | 26.70 | +0.406 | — |
-| `Calibrated SSVI` (0% Arb quant) | 14.66 | 0.00 | +0.335 | — | 22.74 | 0.00 | +0.370 | — |
+- **Cross-market confirmation of `PolarReg` (`p_H = 0.0015` on BOTH markets):** Replacing isotropic `SIGReg` with `PolarReg` (`λ = 0.05`) prevents massive dimensional collapse (`52.2` vs. `18.4 / 64` on crypto; `50.1` vs. `28.1 / 64` on U.S. equities), induces strictly positive Spearman correlation between latent radius $\|z_t\|_2$ and realized market stress across **all 6/6 primary seeds** (`+0.193, +0.142, +0.156` crypto; `+0.050, +0.065, +0.195` equities, while `SIGReg` is negative on both), and outperforms both `SIGReg` and `NoReg` under 10,000-replicate C++20 moving-block bootstrap with Holm–Bonferroni correction on crypto liquidity (`p_H = 0.0015`) and on **all three** U.S. equities families (`IV`, `liquidity`, and `hedging`, `p_H = 0.0015`).
+- **Arbitrage-free 2D surface dominance on crypto (`p_H <= 0.0028`):** `NAVL-AW-JEPA` (`10.11%` IV RMSE, `0.00%` arb) beats `LightGBM` (`12.26%`, `19.45%` arb), `Sticky-Strike` (`12.33%`), `HAR-RV` (`13.15%`), `PCA-VAR` (`13.45%`), `Calibrated SSVI` (`14.66%`, `-31.1%` relative), and `Transformer + eSSVI` (`10.55%`) across all four horizons (`+5m` to `+5h`). It also beats the exact same 9.74M supervised backbone on liquidity (`+9.2` pts RV R², `+8.3` pts Spread R², `p_H = 0.0015`) and real-price Delta-Vega hedging (`p_H = 0.0020`).
+- **Honest U.S. equities penny-option floor & GBDT Pareto frontier:** On `SPY + QQQ`, raw OPRA quotes (`Sticky-Strike`) contain **`26.0%` static arbitrage (`31.9%` on `SPY`)** from `$0.01–$0.02` minimum-tick deep-OTM short-dated puts. Any `0.00%`-arbitrage Gatheral–Jacquier projection is mathematically barred from fitting those wings (`QQQ 11.35%` vs. `SPY 19.23%`), yet `NAVL-AW-JEPA` still cuts IV RMSE by **`-30.1%`** vs. arbitrage-free `Calibrated SSVI` (`p_H = 0.0015`), crosses below `Sticky-Strike` and `HAR-RV` at `+5h`, and ties `LightGBM` / `HAR-RV` on RTH hedging (`0.0244`, `18` paths). Meanwhile, `LightGBM` leads pure 1D scalar liquidity (`RV R² +0.361` crypto, `+0.406` equities), and at `1,000` steps on the small `9.7k`-origin equities split, pure supervised training converges faster than JEPA.
 
-Key empirical takeaways:
-- **Cross-Market `PolarReg` Validation ([`v2_crypto_btc_eth/`](results/v2_crypto_btc_eth/), [`v2_equities_spy_qqq/`](results/v2_equities_spy_qqq/)):** Replacing isotropic `SIGReg` with `PolarReg` (`w = 0.05`) prevents severe dimensional collapse (`52.2` vs `18.4/64` on Crypto; `50.1` vs `28.1/64` on US Equities), yields strictly positive latent-norm vs market-stress Spearman correlation across **6/6 primary seeds** (vs negative for `SIGReg` on both markets), and beats `SIGReg` & `NoReg` at `p_Holm = 0.0015` on Crypto liquidity and on all three US Equities metric families (`IV`, `liquidity`, `hedging`).
-- **Arbitrage-Free Surface vs Scalar Liquidity Pareto Frontier:** On Crypto (`36` shards, `236k` train origins), `NAVL-AW-JEPA` beats `LightGBM GBDT`, `Sticky-Strike`, `HAR-RV`, `PCA-VAR`, and `Calibrated SSVI` on 2D IV RMSE across all 4 horizons (`p_Holm = 0.0015`), beats `Transformer + eSSVI` (`p_Holm = 0.0028`), and outperforms `Supervised Same Backbone` on liquidity (`+9.2` pts `RV R^2`, `p_Holm = 0.0015`) and hedging (`p_Holm = 0.0020`). On US Equities (`8` RTH OPRA+ITCH shards, `9.7k` train origins), raw quotes contain `26.0%` static arbitrage (`31.9%` on `SPY`) from deep-OTM short-dated penny options; `HardESSVISurfaceHead` guarantees `0.00%` static arbitrage (`-30.1%` IV RMSE vs `Calibrated SSVI`, `p_Holm = 0.0015`, tying `LightGBM`/`HAR-RV` on RTH hedging at `0.0244`), while `LightGBM` establishes an honest scalar-liquidity frontier (`RV R^2 +0.361` Crypto, `+0.406` Equities).
-- **Archived v1 Baseline ([`results/v1_btc2024/`](results/v1_btc2024/)):** 17-model single-asset BTC 2024 sweep that diagnosed the four v1 bottlenecks resolved in v2.
+![Static arbitrage vs surface IV RMSE Pareto frontier](results/figures/fig3_pareto_arbitrage.png)
 
-## Native Acceleration
+![Multi-horizon IV RMSE curves from 5m to 5h](results/figures/fig4_horizon_curves.png)
 
-CPU-heavy ETL, implied-volatility inversion, and bootstrap inference run in a zero-dependency C++20 + OpenMP shared library ([`native/fin_jepa_native.cpp`](native/fin_jepa_native.cpp)), paired with fused Triton GPU kernels ([`src/fin_jepa/kernels/triton_ops.py`](src/fin_jepa/kernels/triton_ops.py)) and a VRAM-resident multi-shard batcher ([`src/fin_jepa/data/memmap_store.py`](src/fin_jepa/data/memmap_store.py)):
+> Full 16-model JSON/Markdown/LaTeX tables, per-asset breakdowns (`BTC, ETH, QQQ, SPY`), paired bootstrap CIs, and SHA-256 digests are archived in [`results/README.md`](results/README.md), [`results/v2_crypto_btc_eth/`](results/v2_crypto_btc_eth/), and [`results/v2_equities_spy_qqq/`](results/v2_equities_spy_qqq/). Run `python paper/generate_figures.py` to regenerate every figure directly from the frozen JSONs.
 
-| Routine | Workload | Baseline | C++20 + OpenMP | Speedup / Throughput |
-|---|---|---:|---:|---:|
-| Black-Scholes IV (Halley + Brent) | 100k quotes | `15,305 ms` (SciPy) | `6.05 ms` | `2,530x` |
-| Haar Scattering + Depth-2 Log-Sig | 16k windows | `238 ms` (PyTorch CPU) | `4.47 ms` | `53x` |
-| Fold-Stratified Block Bootstrap | 10k replicates | `1,092 ms` (NumPy) | `0.80 ms` | `1,365x` |
-| Streaming BBO Sub-Bar Aggregation | 1M quotes | — | `14.6 ms` | `68.5M rows/s` |
-| OPRA Quote-to-Surface + GEX | 100k quotes | — | `5.4 ms` | `18.5M quotes/s` |
+---
 
-## Installation & Verification
+## How It Works
+
+![NAVL-AW-JEPA v2 end-to-end architecture](results/figures/fig1_architecture.png)
+
+Each component targets a specific failure mode of financial representation learning:
+
+| Component | Problem It Solves | Implementation | Source |
+| :--- | :--- | :--- | :--- |
+| **2D Wavelet–Fourier NO (`WNO`)** | Captures smooth global smile/term coupling + sharp ATM/0DTE kinks without dense attention noise | 4 Tucker-factorized spectral layers (`5×4` modes, FP32 FFT island) + 2D Haar detail filters | [`encoders.py`](src/fin_jepa/models/encoders.py) |
+| **Log-Sig Selective `SSM`** | Summarizes 32-sub-step order-flow bursts invariantly to event-clock speed in $O(T)$ | Parameter-free Haar scattering + depth-2 antisymmetric Lévy areas $A_{ab}$ + 4-layer real-diagonal SSM | [`encoders.py`](src/fin_jepa/models/encoders.py) |
+| **`PolarReg` (`λ = 0.05`)** | Prevents dimensional collapse without fighting predictive norm–direction coupling | Separate FP32 order-statistic matching of radial ($\chi_{64}$) and spherical ($\mathbb{S}^{63}$) marginals | [`polar_reg.py`](src/fin_jepa/losses/polar_reg.py) |
+| **`Laplace-Lift MoE` + `ou_gmm`** | Models rough volatility memory ($H \approx 0.1$) & multimodal Gamma-Flip tails without filtration leakage | 4 Top-2 regime experts × 16 positive decay poles; closed-form $4\times 4$ Cholesky OU mixture ($\mathcal{AW}_2^2$ bound) | [`predictor.py`](src/fin_jepa/models/predictor.py), [`ou_likelihood.py`](src/fin_jepa/losses/ou_likelihood.py) |
+| **Hard Per-Tenor `eSSVI`** | Eliminates negative risk-neutral densities and broken Greeks under stress shocks | Nested box-cone per-tenor $(\theta_j, \rho_j, \psi_j)$ + masked causal ATM anchor in FP32 (`0.00%` arb) | [`no_arbitrage.py`](src/fin_jepa/surface/no_arbitrage.py) |
+| **Extrinsic 16× Transcoder** | Extracts sparse transition circuits without hurting continuous predictive geometry | Frozen world model + post-hoc JumpReLU temporal transcoder (`64 → 1024 → 64`, STE $L_0$) | [`transcoder.py`](src/fin_jepa/models/transcoder.py) |
+
+Verified parameter scaling presets (`python -m fin_jepa.cli inspect-presets`): `tiny` (`0.51M`), `small_2m` (`2.67M`), **`base_8m` (`9.74M`, primary)**, and `large_24m` (`34.09M`).
+
+---
+
+## Native C++20 + OpenMP & Fused Triton Kernels
+
+CPU-heavy ETL, implied-volatility inversion, path signatures, and 10,000-replicate block bootstrap run in a zero-dependency **C++20 + OpenMP** shared library ([`native/fin_jepa_native.cpp`](native/fin_jepa_native.cpp)) with automatic Python fallbacks, paired with fused **Triton GPU kernels** ([`triton_ops.py`](src/fin_jepa/kernels/triton_ops.py)) and a VRAM-resident multi-shard batcher ([`memmap_store.py`](src/fin_jepa/data/memmap_store.py)):
+
+| Native C++20 Routine | Workload | Python / SciPy | C++20 + OpenMP | Speedup / Throughput |
+| :--- | :--- | ---: | ---: | ---: |
+| Black–Scholes IV (Halley + Brent) | 100k option quotes | `15,305 ms` | `6.05 ms` | **2,530×** |
+| Fold-Stratified Moving-Block Bootstrap | 10k replicates | `1,092 ms` | `0.80 ms` | **1,365×** |
+| Haar Scattering + Depth-2 Lévy Areas | 16k windows | `238 ms` | `4.47 ms` | **53×** |
+| Streaming BBO Sub-Bar Aggregation | 1M quotes | — | `14.6 ms` | **68.5M rows/s** |
+| OPRA Quote-to-Surface + Signed GEX | 100k quotes | — | `5.4 ms` | **18.5M quotes/s** |
+
+---
+
+## Quickstart
+
+### Local Setup & Tests
 
 ```bash
+# 1. Create environment and install editable package
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 
-# Compile C++20 + OpenMP shared library (~1s)
+# 2. Build the zero-dependency C++20 + OpenMP native engine (~1s)
 python native/build_native.py --force
 
-# Run static checks and all 62 tests
+# 3. Run static checks and all 62 unit, gradcheck, causality, arbitrage, and resume tests
 ruff check src tests scripts native
 mypy src
 pytest -v
 
-# Inspect presets and run a synthetic training smoke test
+# 4. Inspect scaling presets and run a 3-step synthetic training smoke test
 python -m fin_jepa.cli inspect-presets
 python -m fin_jepa.cli smoke-train --preset tiny --steps 3
 ```
 
-## Data Pipelines & Cloud Reproduction
-
-All data ingestion commands default to dry-run mode unless `--execute` is passed, and Databento pulls enforce a hard live-metadata budget gate (`--confirm-budget`):
+### Data Dry-Runs & Paper Figure Reproduction
 
 ```bash
 # Dry-run $0 crypto plan (Deribit + Binance Vision)
 python -m fin_jepa.cli plan-free-crypto --days 30
 
-# Dry-run Databento OPRA + ITCH cost check (free metadata API with --live-api)
+# Dry-run Databento OPRA + ITCH live cost check (free metadata API; hard budget gate)
 python -m fin_jepa.cli estimate-databento --config configs/navl_aw_jepa_8m.yaml
+
+# Regenerate all 5 vector paper figures (paper/figures/*.pdf) & README PNGs (results/figures/*.png)
+python paper/generate_figures.py
 ```
 
-Colab notebooks decouple CPU shard compilation from GPU training with atomic checkpointing and Drive FUSE guards:
+### Google Colab Notebooks (Single-Click)
 
-1. [`notebooks/01_colab_free_cpu_data_etl.ipynb`](notebooks/01_colab_free_cpu_data_etl.ipynb) — Streaming Deribit + Binance Vision ETL (`BTC + ETH`, USD 0.00).
-2. [`notebooks/03_databento_us_equities_etl.ipynb`](notebooks/03_databento_us_equities_etl.ipynb) — Budget-gated Databento `OPRA.PILLAR` + `XNAS.ITCH` ETL (`SPY + QQQ`, RTH bars).
-3. [`notebooks/02_colab_blackwell_gpu_train.ipynb`](notebooks/02_colab_blackwell_gpu_train.ipynb) — Pausable GPU supervisor & automated paper benchmark runner.
+- **01 Crypto ETL (`BTC + ETH`, Free CPU, USD 0.00):** [`notebooks/01_colab_free_cpu_data_etl.ipynb`](notebooks/01_colab_free_cpu_data_etl.ipynb) — [Open in Colab](https://colab.research.google.com/github/iancuuandrei/fin-jepa/blob/main/notebooks/01_colab_free_cpu_data_etl.ipynb)
+- **03 U.S. Equities ETL (`SPY + QQQ`, Budget-Gated Databento OPRA + ITCH):** [`notebooks/03_databento_us_equities_etl.ipynb`](notebooks/03_databento_us_equities_etl.ipynb) — [Open in Colab](https://colab.research.google.com/github/iancuuandrei/fin-jepa/blob/main/notebooks/03_databento_us_equities_etl.ipynb)
+- **02 GPU Training Supervisor & 16-Model Paper Benchmark:** [`notebooks/02_colab_blackwell_gpu_train.ipynb`](notebooks/02_colab_blackwell_gpu_train.ipynb) — [Open in Colab](https://colab.research.google.com/github/iancuuandrei/fin-jepa/blob/main/notebooks/02_colab_blackwell_gpu_train.ipynb)
 
-## Repository Layout
+---
 
-```text
-fin-jepa/
-├── configs/
-│   ├── navl_aw_jepa_8m.yaml         # Base model, grid, training, and Databento plan config
-│   ├── v2_queue_8m.yaml             # v2 crypto sweep (BTC+ETH, 11 jobs x 3750 steps)
-│   ├── v2_queue_equities_8m.yaml    # v2 US equities sweep (SPY+QQQ, 11 jobs, batch_size=512)
-│   └── legacy_v1/                   # Archived v1 queues for results/v1_btc2024 reproducibility
-├── docs/                            # Mathematical specification, architecture, and leakage contract
-├── native/                          # C++20 + OpenMP acceleration library and build script
-├── notebooks/                       # Colab CPU ETL and GPU training notebooks
-├── results/                         # Archived out-of-sample benchmark JSON/Markdown/LaTeX tables
-├── scripts/                         # Trainer, baseline trainer, supervisor, evaluator, ETL CLI
-├── src/fin_jepa/
-│   ├── data/                        # Streaming crypto & Databento ETL, HAR, VRAM memmap batcher
-│   ├── eval/                        # Multi-horizon benchmark suite, DM/Holm tests, Delta-Vega hedging
-│   ├── kernels/                     # Fused Triton SSM scan and Envelope-Theorem Sinkhorn kernels
-│   ├── losses/                      # PolarReg, SIGReg, RDMReg, CoupledOUMixtureLoss, Adapted-Sinkhorn
-│   ├── models/                      # 2D WNO, Scattering/LogSig SSM, Laplace-Lift MoE, Transcoder, baselines
-│   ├── native/                      # Typed ctypes bindings with pure-Python fallbacks
-│   ├── runtime/                     # Atomic I/O, SHA-256 checkpoints, RNG restoration, retry/pause guards
-│   └── surface/                     # Hard SSVI & Extended SSVI projections, Durrleman audit, Greeks, GEX
-└── tests/                           # 62 unit, gradcheck, causality, arbitrage, and resume tests
-```
+## Paper & Documentation
+
+- **[`paper/main.pdf`](paper/main.pdf)** — Complete 24-page arXiv preprint (*Polar-Regularized Financial World Models: Arbitrage-Free Implied-Volatility Surfaces and Liquidity Stress Under Coupled Market Dynamics*), with LaTeX source ([`paper/main.tex`](paper/main.tex)), 39 verified references ([`paper/references.bib`](paper/references.bib)), and direct arXiv upload bundle ([`paper/arxiv_source.tar.gz`](paper/arxiv_source.tar.gz)).
+- **[`docs/MATHEMATICAL_MODEL.md`](docs/MATHEMATICAL_MODEL.md)** — Formal derivations for dealer GEX feedback, `PolarReg`, Laplace-Lift MoE, Coupled-OU $\mathcal{AW}_2^2$ bounds, Hard `eSSVI` proofs, and real-price Delta-Vega hedging.
+- **[`docs/ARCHITECTURE_SPEC.md`](docs/ARCHITECTURE_SPEC.md)** — Tensor shape & FP32 mixed-precision contracts, scaling ladder, and the predeclared A1–A6 ablation matrix.
+- **[`docs/DATA_AND_LEAKAGE_CONTRACT.md`](docs/DATA_AND_LEAKAGE_CONTRACT.md)** — Three-Clock point-in-time causality contract, zero intra-shard normalization leakage, global wall-clock purged splits, and atomic SHA-256 checkpoints.
+- **[`results/README.md`](results/README.md)** — Archived `v1_btc2024`, `v2_crypto_btc_eth`, and `v2_equities_spy_qqq` benchmark packs and supervisor training ledgers.
+
+---
 
 ## Citation
 
 See [`CITATION.cff`](CITATION.cff) or cite as:
 
 ```bibtex
-@software{iancu2026finjepa,
-  author  = {Iancu, Andrei},
-  title   = {NAVL-AW-JEPA: No-Arbitrage Volatility-Liquidity Adapted-Wasserstein World Model},
+@article{iancu2026navlawjepa,
+  author  = {Iancu, Andrei-Anton},
+  title   = {Polar-Regularized Financial World Models: Arbitrage-Free Implied-Volatility Surfaces and Liquidity Stress Under Coupled Market Dynamics},
   year    = {2026},
-  url     = {https://github.com/iancuuandrei/fin-jepa},
-  version = {0.2.0}
+  note    = {Preprint and open-source benchmark suite at \url{https://github.com/iancuuandrei/fin-jepa}}
 }
 ```
 

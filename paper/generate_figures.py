@@ -20,6 +20,7 @@ import numpy as np
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RESULTS_ROOT = REPO_ROOT / "results"
 OUT_DIR = REPO_ROOT / "paper" / "figures"
+README_FIG_DIR = RESULTS_ROOT / "figures"
 
 # Okabe-Ito colorblind-safe publication palette
 C_BLUE = "#0072B2"
@@ -77,8 +78,9 @@ def model_by_prefix(paper: dict[str, Any], prefix: str) -> dict[str, Any]:
 
 def save_fig(fig: plt.Figure, stem: str) -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
+    README_FIG_DIR.mkdir(parents=True, exist_ok=True)
     fig.savefig(OUT_DIR / f"{stem}.pdf", bbox_inches="tight", pad_inches=0.06)
-    fig.savefig(OUT_DIR / f"{stem}.png", dpi=300, bbox_inches="tight", pad_inches=0.06)
+    fig.savefig(README_FIG_DIR / f"{stem}.png", dpi=220, bbox_inches="tight", pad_inches=0.06)
     plt.close(fig)
 
 
