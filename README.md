@@ -70,14 +70,25 @@ Verified via `python -m fin_jepa.cli inspect-presets`:
 | `base_8m` *(primary)* | 224 | 64 | 4 / 4 | 4 | `9.72M` | `9.74M` |
 | `large_24m` | 352 | 64 | 6 / 6 | 8 | `34.06M` | `34.09M` |
 
-## Empirical Benchmark Status
+## Empirical Benchmark Results (v2 Cross-Market)
 
-All evaluation runs on strictly purged chronological out-of-sample splits (`end_keys < val_start_key < test_start_key`) with real-price Delta-Vega hedging (`CVaR-95`, RMSE, half-spread costs) and 10,000-replicate fold-stratified moving-block bootstrap with Holm-Bonferroni correction. See [`results/README.md`](results/README.md) for the full ledger.
+All evaluation runs on strictly purged chronological out-of-sample splits (`end_keys < val_start_key < test_start_key`) with real-price Delta-Vega hedging (`CVaR-95`, RMSE, half-spread costs) and 10,000-replicate fold-stratified C++20 moving-block bootstrap with Holm-Bonferroni correction. Full 16-model tables, LaTeX exports, and training ledgers are archived in [`results/README.md`](results/README.md).
 
-- **Archived v1 Baseline ([`results/v1_btc2024/`](results/v1_btc2024/)):** 17-model single-asset BTC 2024 sweep (Deribit + Binance). Confirmed **0.00%** static arbitrage across all SSVI models (vs 12.99%-18.87% butterfly violations for unconstrained neural decoders) and identified four bottlenecks addressed in v2: rigid 3-parameter global SSVI skew, short 40-minute receptive field vs 7-day HAR, unanchored calm-bar hedging turnover, and over-weighted `PolarReg` (`0.50 -> 0.05`).
-- **Active v2 Sweeps:**
-  - **Crypto Multi-Asset (`BTC + ETH`, 2024-01 to 2025-06, 36 shards):** 11-job neural queue in [`configs/v2_queue_8m.yaml`](configs/v2_queue_8m.yaml) + 5 zero-GPU baselines (`Sticky-Strike`, `HAR-RV`, `PCA-VAR`, `Calibrated SSVI`, `LightGBM GBDT`) = 16-model benchmark.
-  - **US Equities (`SPY + QQQ`, 2024-08 to 2024-11 RTH, 8 Databento OPRA + ITCH shards):** 11-job neural queue in [`configs/v2_queue_equities_8m.yaml`](configs/v2_queue_equities_8m.yaml) (`78` RTH bars/day, `19,656` bars/year) + 5 zero-GPU baselines = 16-model benchmark.
+| Model (16-Model Cross-Market Suite) | Crypto `BTC+ETH` IV RMSE (%) | Crypto Arb (%) | Crypto `RV R^2` | Crypto Eff. Rank | Equities `SPY+QQQ` IV RMSE (%) | Equities Arb (%) | Equities `RV R^2` | Equities Eff. Rank |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **NAVL-AW-JEPA Primary (3-seed)** | **10.11 ± 0.03** | **0.00** | **+0.333 ± 0.010** | **52.2 / 64** | **15.90 ± 0.01** | **0.00** | **+0.238 ± 0.019** | **50.1 / 64** |
+| Ablation A1: `SIGReg` (isotropic) | 10.07 | 0.00 | +0.315 | 18.4 / 64 | 16.34 | 0.00 | +0.134 | 28.1 / 64 |
+| Ablation A1: `NoReg` | 10.11 | 0.00 | +0.324 | 18.2 / 64 | 16.39 | 0.00 | +0.141 | 28.2 / 64 |
+| Ablation A4: Supervised (`eSSVI`) | 9.91 | 0.00 | +0.245 | — | 15.49 | 0.00 | +0.311 | — |
+| `Transformer + eSSVI` | 10.55 | 0.00 | +0.253 | — | 15.93 | 0.00 | +0.242 | — |
+| `Transformer + MLP` (unconstrained) | 8.15 | 22.01 | +0.301 | — | 3.74 | 32.47 | +0.157 | — |
+| `LightGBM GBDT` (`HAR+PCA`) | 12.26 | 19.45 | +0.361 | — | 8.10 | 26.70 | +0.406 | — |
+| `Calibrated SSVI` (0% Arb quant) | 14.66 | 0.00 | +0.335 | — | 22.74 | 0.00 | +0.370 | — |
+
+Key empirical takeaways:
+- **Cross-Market `PolarReg` Validation ([`v2_crypto_btc_eth/`](results/v2_crypto_btc_eth/), [`v2_equities_spy_qqq/`](results/v2_equities_spy_qqq/)):** Replacing isotropic `SIGReg` with `PolarReg` (`w = 0.05`) prevents severe dimensional collapse (`52.2` vs `18.4/64` on Crypto; `50.1` vs `28.1/64` on US Equities), yields strictly positive latent-norm vs market-stress Spearman correlation across **6/6 primary seeds** (vs negative for `SIGReg` on both markets), and beats `SIGReg` & `NoReg` at `p_Holm = 0.0015` on Crypto liquidity and on all three US Equities metric families (`IV`, `liquidity`, `hedging`).
+- **Arbitrage-Free Surface vs Scalar Liquidity Pareto Frontier:** On Crypto (`36` shards, `236k` train origins), `NAVL-AW-JEPA` beats `LightGBM GBDT`, `Sticky-Strike`, `HAR-RV`, `PCA-VAR`, and `Calibrated SSVI` on 2D IV RMSE across all 4 horizons (`p_Holm = 0.0015`), beats `Transformer + eSSVI` (`p_Holm = 0.0028`), and outperforms `Supervised Same Backbone` on liquidity (`+9.2` pts `RV R^2`, `p_Holm = 0.0015`) and hedging (`p_Holm = 0.0020`). On US Equities (`8` RTH OPRA+ITCH shards, `9.7k` train origins), raw quotes contain `26.0%` static arbitrage (`31.9%` on `SPY`) from deep-OTM short-dated penny options; `HardESSVISurfaceHead` guarantees `0.00%` static arbitrage (`-30.1%` IV RMSE vs `Calibrated SSVI`, `p_Holm = 0.0015`, tying `LightGBM`/`HAR-RV` on RTH hedging at `0.0244`), while `LightGBM` establishes an honest scalar-liquidity frontier (`RV R^2 +0.361` Crypto, `+0.406` Equities).
+- **Archived v1 Baseline ([`results/v1_btc2024/`](results/v1_btc2024/)):** 17-model single-asset BTC 2024 sweep that diagnosed the four v1 bottlenecks resolved in v2.
 
 ## Native Acceleration
 
@@ -135,8 +146,8 @@ Colab notebooks decouple CPU shard compilation from GPU training with atomic che
 fin-jepa/
 ├── configs/
 │   ├── navl_aw_jepa_8m.yaml         # Base model, grid, training, and Databento plan config
-│   ├── v2_queue_8m.yaml             # Active v2 crypto sweep (BTC+ETH, 11 jobs x 3750 steps)
-│   ├── v2_queue_equities_8m.yaml    # Active v2 US equities sweep (SPY+QQQ, 11 jobs x 1500 steps)
+│   ├── v2_queue_8m.yaml             # v2 crypto sweep (BTC+ETH, 11 jobs x 3750 steps)
+│   ├── v2_queue_equities_8m.yaml    # v2 US equities sweep (SPY+QQQ, 11 jobs, batch_size=512)
 │   └── legacy_v1/                   # Archived v1 queues for results/v1_btc2024 reproducibility
 ├── docs/                            # Mathematical specification, architecture, and leakage contract
 ├── native/                          # C++20 + OpenMP acceleration library and build script
