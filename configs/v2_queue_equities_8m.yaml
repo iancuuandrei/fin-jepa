@@ -1,8 +1,8 @@
 base_config: configs/navl_aw_jepa_8m.yaml
 
 # NAVL-AW-JEPA v2 US Equities Sweep (SPY + QQQ, 4 months RTH = ~9.7k train origins):
-# Calibrated to max_steps=1500, eval_every=100 (~2.2h on G4 / ~3.5h on A100-80GB)
-# with OOS val_surf+val_liq .best.pt checkpoint selection and scale-adaptive eSSVI anchor.
+# Calibrated to batch_size=512, max_steps=2000, eval_every=100 (~20 GB peak VRAM — fits A100-40GB
+# & L4-24GB cleanly; ~2.5h total on A100-40GB) with OOS val_surf+val_liq .best.pt selection.
 jobs:
   # Primary v2 across 3 independent training seeds (mean +/- std for paper)
   - id: v2_primary_essvi_har_polar005_seed13
@@ -14,8 +14,8 @@ jobs:
     surface_head: essvi
     use_har_context: true
     use_surface_anchor: true
-    batch_size: 1024
-    max_steps: 1500
+    batch_size: 512
+    max_steps: 2000
     eval_every: 100
     seed: 13
 
@@ -28,8 +28,8 @@ jobs:
     surface_head: essvi
     use_har_context: true
     use_surface_anchor: true
-    batch_size: 1024
-    max_steps: 1500
+    batch_size: 512
+    max_steps: 2000
     eval_every: 100
     seed: 29
 
@@ -42,8 +42,8 @@ jobs:
     surface_head: essvi
     use_har_context: true
     use_surface_anchor: true
-    batch_size: 1024
-    max_steps: 1500
+    batch_size: 512
+    max_steps: 2000
     eval_every: 100
     seed: 47
 
@@ -57,8 +57,8 @@ jobs:
     surface_head: essvi
     use_har_context: true
     use_surface_anchor: true
-    batch_size: 1024
-    max_steps: 1500
+    batch_size: 512
+    max_steps: 2000
     eval_every: 100
     seed: 13
 
@@ -71,8 +71,8 @@ jobs:
     surface_head: essvi
     use_har_context: true
     use_surface_anchor: true
-    batch_size: 1024
-    max_steps: 1500
+    batch_size: 512
+    max_steps: 2000
     eval_every: 100
     seed: 13
 
@@ -86,8 +86,8 @@ jobs:
     transition_loss: ou_gmm
     modality: multimodal
     use_har_context: true
-    batch_size: 1024
-    max_steps: 1500
+    batch_size: 512
+    max_steps: 2000
     eval_every: 100
     seed: 13
 
@@ -100,8 +100,8 @@ jobs:
     surface_head: essvi
     use_har_context: true
     use_surface_anchor: true
-    batch_size: 1024
-    max_steps: 1500
+    batch_size: 512
+    max_steps: 2000
     eval_every: 100
     seed: 13
 
@@ -113,8 +113,8 @@ jobs:
     surface_head: essvi
     use_har_context: true
     use_surface_anchor: true
-    batch_size: 1024
-    max_steps: 1500
+    batch_size: 512
+    max_steps: 2000
     eval_every: 100
     seed: 13
 
@@ -123,8 +123,8 @@ jobs:
     model: transformer
     preset: base_8m
     use_har_context: true
-    batch_size: 1024
-    max_steps: 1500
+    batch_size: 512
+    max_steps: 2000
     eval_every: 100
     seed: 13
 
@@ -138,8 +138,8 @@ jobs:
     surface_head: essvi
     use_har_context: true
     use_surface_anchor: true
-    batch_size: 1024
-    max_steps: 1500
+    batch_size: 512
+    max_steps: 2000
     eval_every: 100
     seed: 13
 
@@ -152,7 +152,7 @@ jobs:
     surface_head: essvi
     use_har_context: true
     use_surface_anchor: true
-    batch_size: 1024
-    max_steps: 1500
+    batch_size: 512
+    max_steps: 2000
     eval_every: 100
     seed: 13
