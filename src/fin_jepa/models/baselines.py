@@ -149,10 +149,8 @@ class StickyStrikePersistenceBaseline(nn.Module):
         b, t_ctx, n_k, n_tau = w_seq.shape
         tau = self.grid.tau_tensor(device=w_seq.device, dtype=torch.float32)
         k_grid = self.grid.k_tensor(device=w_seq.device, dtype=torch.float32)
-        default_w = (0.55**2 * tau).view(1, 1, n_tau).expand(b, n_k, n_tau).clone()
-
         # Carry forward each strike-tenor cell's most recent observed variance without overwriting
-        cur_w = default_w.clone()
+        cur_w = torch.zeros((b, n_k, n_tau), device=w_seq.device, dtype=torch.float32)
         seen = torch.zeros((b, n_k, n_tau), device=w_seq.device, dtype=torch.bool)
         for ti in range(t_ctx):
             step_w = w_seq[:, ti]
@@ -160,8 +158,58 @@ class StickyStrikePersistenceBaseline(nn.Module):
             cur_w = torch.where(step_obs, step_w, cur_w)
             seen = seen | step_obs
 
+        # Build asset-scale-adaptive tenor fallback from nearest-to-ATM observed strike per tenor
+        k_dist = k_grid.abs().view(1, n_k, 1).expand(b, n_k, n_tau)
+        masked_dist = torch.where(seen, k_dist, torch.full_like(k_dist, 1e6))
+        best_k = torch.argmin(masked_dist, dim=1, keepdim=True)  # (B, 1, N_tau)
+        tenor_mean_w = torch.gather(cur_w, dim=1, index=best_k).squeeze(1)  # (B, N_tau)
+        any_tenor = seen.any(dim=1)  # (B, N_tau)
+        iv2 = (tenor_mean_w / tau.view(1, n_tau).clamp_min(1e-8)).clamp(1e-4, 25.0)
+        left_v = torch.zeros_like(iv2)
+        left_t = torch.zeros_like(iv2)
+        has_l = torch.zeros((b, n_tau), device=w_seq.device, dtype=torch.bool)
+        rv = torch.zeros((b,), device=w_seq.device, dtype=torch.float32)
+        rt = torch.zeros((b,), device=w_seq.device, dtype=torch.float32)
+        rok = torch.zeros((b,), device=w_seq.device, dtype=torch.bool)
+        for j in range(n_tau):
+            m_t = any_tenor[:, j]
+            rv = torch.where(m_t, iv2[:, j], rv)
+            rt = torch.where(m_t, tau[j].expand(b), rt)
+            rok = rok | m_t
+            left_v[:, j] = rv
+            left_t[:, j] = rt
+            has_l[:, j] = rok
+        right_v = torch.zeros_like(iv2)
+        right_t = torch.zeros_like(iv2)
+        has_r = torch.zeros((b, n_tau), device=w_seq.device, dtype=torch.bool)
+        rv = torch.zeros((b,), device=w_seq.device, dtype=torch.float32)
+        rt = torch.zeros((b,), device=w_seq.device, dtype=torch.float32)
+        rok = torch.zeros((b,), device=w_seq.device, dtype=torch.bool)
+        for j in range(n_tau - 1, -1, -1):
+            m_t = any_tenor[:, j]
+            rv = torch.where(m_t, iv2[:, j], rv)
+            rt = torch.where(m_t, tau[j].expand(b), rt)
+            rok = rok | m_t
+            right_v[:, j] = rv
+            right_t[:, j] = rt
+            has_r[:, j] = rok
+        tau_exp = tau.view(1, n_tau).expand(b, n_tau)
+        alpha_t = ((tau_exp - left_t) / (right_t - left_t).clamp_min(1e-8)).clamp(0.0, 1.0)
+        lin_t = left_v + alpha_t * (right_v - left_v)
+        fb_iv2 = torch.where(has_l & has_r, lin_t, torch.full_like(iv2, 0.25**2))
+        fb_iv2 = torch.where(has_l & (~has_r), left_v, fb_iv2)
+        fb_iv2 = torch.where((~has_l) & has_r, right_v, fb_iv2)
+        adaptive_default_w = (
+            (torch.where(any_tenor, iv2, fb_iv2) * tau_exp)
+            .clamp(1e-7, 20.0)
+            .unsqueeze(1)
+            .expand(b, n_k, n_tau)
+        )
+
         # Interpolate along log-moneyness k ONLY for cells never observed across all T_ctx bars
-        w_ctx_hat = _interpolate_unseen_strikes(cur_w, seen, k_grid, default_w).clamp_min(1e-7)
+        w_ctx_hat = _interpolate_unseen_strikes(cur_w, seen, k_grid, adaptive_default_w).clamp_min(
+            1e-7
+        )
         w_fut_hat = w_ctx_hat.unsqueeze(1).expand(b, self.n_horizons, n_k, n_tau).contiguous()
         liq_pred = torch.zeros((b, self.n_horizons, 2), device=w_seq.device, dtype=torch.float32)
         return {

@@ -101,7 +101,7 @@ pip install -e ".[dev]"
 # Compile C++20 + OpenMP shared library (~1s)
 python native/build_native.py --force
 
-# Run static checks and all 61 tests
+# Run static checks and all 62 tests
 ruff check src tests scripts native
 mypy src
 pytest -v
@@ -136,7 +136,7 @@ fin-jepa/
 ├── configs/
 │   ├── navl_aw_jepa_8m.yaml         # Base model, grid, training, and Databento plan config
 │   ├── v2_queue_8m.yaml             # Active v2 crypto sweep (BTC+ETH, 11 jobs x 3750 steps)
-│   ├── v2_queue_equities_8m.yaml    # Active v2 US equities sweep (SPY+QQQ, 11 jobs x 2000 steps)
+│   ├── v2_queue_equities_8m.yaml    # Active v2 US equities sweep (SPY+QQQ, 11 jobs x 1500 steps)
 │   └── legacy_v1/                   # Archived v1 queues for results/v1_btc2024 reproducibility
 ├── docs/                            # Mathematical specification, architecture, and leakage contract
 ├── native/                          # C++20 + OpenMP acceleration library and build script
@@ -152,7 +152,7 @@ fin-jepa/
 │   ├── native/                      # Typed ctypes bindings with pure-Python fallbacks
 │   ├── runtime/                     # Atomic I/O, SHA-256 checkpoints, RNG restoration, retry/pause guards
 │   └── surface/                     # Hard SSVI & Extended SSVI projections, Durrleman audit, Greeks, GEX
-└── tests/                           # 61 unit, gradcheck, causality, arbitrage, and resume tests
+└── tests/                           # 62 unit, gradcheck, causality, arbitrage, and resume tests
 ```
 
 ## Citation

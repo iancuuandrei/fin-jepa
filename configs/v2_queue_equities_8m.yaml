@@ -1,8 +1,8 @@
 base_config: configs/navl_aw_jepa_8m.yaml
 
-# NAVL-AW-JEPA v2 US Equities Sweep (SPY + QQQ, 4 months RTH = ~9k train origins):
-# Calibrated to max_steps=2000, eval_every=50 (~4.5-5.0h total on Blackwell G4 RTX PRO 6000)
-# with OOS val_surf+val_liq .best.pt checkpoint selection to prevent late-epoch overfitting.
+# NAVL-AW-JEPA v2 US Equities Sweep (SPY + QQQ, 4 months RTH = ~9.7k train origins):
+# Calibrated to max_steps=1500, eval_every=100 (~2.2h on G4 / ~3.5h on A100-80GB)
+# with OOS val_surf+val_liq .best.pt checkpoint selection and scale-adaptive eSSVI anchor.
 jobs:
   # Primary v2 across 3 independent training seeds (mean +/- std for paper)
   - id: v2_primary_essvi_har_polar005_seed13
@@ -15,8 +15,8 @@ jobs:
     use_har_context: true
     use_surface_anchor: true
     batch_size: 1024
-    max_steps: 2000
-    eval_every: 50
+    max_steps: 1500
+    eval_every: 100
     seed: 13
 
   - id: v2_primary_essvi_har_polar005_seed29
@@ -29,8 +29,8 @@ jobs:
     use_har_context: true
     use_surface_anchor: true
     batch_size: 1024
-    max_steps: 2000
-    eval_every: 50
+    max_steps: 1500
+    eval_every: 100
     seed: 29
 
   - id: v2_primary_essvi_har_polar005_seed47
@@ -43,8 +43,8 @@ jobs:
     use_har_context: true
     use_surface_anchor: true
     batch_size: 1024
-    max_steps: 2000
-    eval_every: 50
+    max_steps: 1500
+    eval_every: 100
     seed: 47
 
   # A1 Regularizer ablations under v2 (calibrated PolarReg 0.05 vs SIGReg vs none)
@@ -58,8 +58,8 @@ jobs:
     use_har_context: true
     use_surface_anchor: true
     batch_size: 1024
-    max_steps: 2000
-    eval_every: 50
+    max_steps: 1500
+    eval_every: 100
     seed: 13
 
   - id: v2_a1_noreg_seed13
@@ -72,8 +72,8 @@ jobs:
     use_har_context: true
     use_surface_anchor: true
     batch_size: 1024
-    max_steps: 2000
-    eval_every: 50
+    max_steps: 1500
+    eval_every: 100
     seed: 13
 
   # A3 Hard No-Arbitrage ablation v2 (unconstrained MLP vs per-tenor Hard eSSVI)
@@ -87,8 +87,8 @@ jobs:
     modality: multimodal
     use_har_context: true
     batch_size: 1024
-    max_steps: 2000
-    eval_every: 50
+    max_steps: 1500
+    eval_every: 100
     seed: 13
 
   # A4 Fair controlled same-backbone supervised baseline (EXACT same eSSVI + HAR + anchor!)
@@ -101,8 +101,8 @@ jobs:
     use_har_context: true
     use_surface_anchor: true
     batch_size: 1024
-    max_steps: 2000
-    eval_every: 50
+    max_steps: 1500
+    eval_every: 100
     seed: 13
 
   # Fair external DL Transformers (given the EXACT same HAR + eSSVI upgrades!)
@@ -114,8 +114,8 @@ jobs:
     use_har_context: true
     use_surface_anchor: true
     batch_size: 1024
-    max_steps: 2000
-    eval_every: 50
+    max_steps: 1500
+    eval_every: 100
     seed: 13
 
   - id: v2_baseline_transformer_mlp_har_seed13
@@ -124,8 +124,8 @@ jobs:
     preset: base_8m
     use_har_context: true
     batch_size: 1024
-    max_steps: 2000
-    eval_every: 50
+    max_steps: 1500
+    eval_every: 100
     seed: 13
 
   # A5 Cross-Modal synergy ablations v2 (pure surface-only vs pure micro-only)
@@ -139,8 +139,8 @@ jobs:
     use_har_context: true
     use_surface_anchor: true
     batch_size: 1024
-    max_steps: 2000
-    eval_every: 50
+    max_steps: 1500
+    eval_every: 100
     seed: 13
 
   - id: v2_a5_micro_only_seed13
@@ -153,6 +153,6 @@ jobs:
     use_har_context: true
     use_surface_anchor: true
     batch_size: 1024
-    max_steps: 2000
-    eval_every: 50
+    max_steps: 1500
+    eval_every: 100
     seed: 13

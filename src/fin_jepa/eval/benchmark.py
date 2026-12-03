@@ -321,11 +321,14 @@ def _select_hedge_episode_origins(
     episode_len: int,
     step_stride: int,
     max_paths: int,
+    min_paths: int = 16,
 ) -> tuple[list[int], int]:
     """Select non-overlapping contiguous test origins supporting ``episode_len`` strided steps.
 
-    Automatically steps down ``step_stride`` (12 -> 4 -> 1) on short synthetic test splits so
-    long real BTC splits evaluate full 12-hour episodes while short unit tests stay valid.
+    Automatically steps down ``step_stride`` (12 -> 6 -> 4 -> 2 -> 1) when a shorter split (e.g.,
+    4-month US Equities RTH with 78 bars/day) yields fewer than ``min_paths`` non-overlapping
+    episodes, preventing degenerate 1-element bootstrap folds while keeping long Crypto splits
+    unchanged at full 12-bar (1h) rebalancing.
     """
     origins = batcher.valid_origin_indices_cpu.tolist()
     if not origins:
@@ -336,9 +339,13 @@ def _select_hedge_episode_origins(
     seg = batcher.segment_ids_cpu
 
     stride_choices = [step_stride]
-    for fallback in (4, 1):
+    for fallback in (6, 4, 2, 1):
         if fallback < step_stride:
             stride_choices.append(fallback)
+
+    best_candidates: list[int] = []
+    best_stride = step_stride
+    target_min = min(int(min_paths), int(max_paths))
 
     for chosen_stride in stride_choices:
         span_bars = (episode_len - 1) * chosen_stride
@@ -357,11 +364,20 @@ def _select_hedge_episode_origins(
                 continue
             candidates.append(int(o))
             min_next = o + max(span_bars, 1)
-        if candidates:
+        if len(candidates) > len(best_candidates):
+            best_candidates = candidates
+            best_stride = chosen_stride
+        if len(candidates) >= target_min:
             if len(candidates) <= max_paths:
                 return candidates, chosen_stride
             idxs = np.linspace(0, len(candidates) - 1, num=max_paths).round().astype(np.int64)
             return [candidates[int(i)] for i in idxs], chosen_stride
+
+    if best_candidates:
+        if len(best_candidates) <= max_paths:
+            return best_candidates, best_stride
+        idxs = np.linspace(0, len(best_candidates) - 1, num=max_paths).round().astype(np.int64)
+        return [best_candidates[int(i)] for i in idxs], best_stride
 
     return [], step_stride
 
@@ -802,7 +818,8 @@ def compare_against_primary(
             if c_arr.size != p_arr.size:
                 continue
             diffs = c_arr - p_arr
-            folds = _split_fold_sizes(diffs.size, n_folds=n_folds)
+            eff_folds = min(n_folds, max(1, diffs.size // 4))
+            folds = _split_fold_sizes(diffs.size, n_folds=eff_folds)
             res = moving_block_bootstrap_fast(
                 diffs,
                 folds,

@@ -208,6 +208,70 @@ class HardSSVISurfaceHead(nn.Module):
             return w.clamp_min(1e-7), params
 
 
+def _interpolate_unseen_tenors_iv2(
+    w_curve: Tensor,
+    any_seen: Tensor,
+    tau: Tensor,
+    *,
+    fallback_iv: float = 0.25,
+) -> Tensor:
+    """Fill unobserved tenors by linearly interpolating ``iv^2 = w / tau`` across observed tenors.
+
+    Strictly operates per-sample using ONLY tenors observed inside that sample's causal context
+    (zero cross-sample leakage, zero hardcoded high-vol Crypto bias on low-vol US equities).
+    Falls back to ``fallback_iv**2`` ONLY if all ``N_tau`` tenors in a sample are unobserved.
+    """
+    b, n_tau = w_curve.shape
+    device = w_curve.device
+    tau_vec = tau.to(device=device, dtype=torch.float32)
+    iv2 = (w_curve / tau_vec.view(1, n_tau).clamp_min(1e-8)).clamp(1e-4, 25.0)
+
+    left_v = torch.zeros_like(iv2)
+    left_t = torch.zeros_like(iv2)
+    has_l = torch.zeros((b, n_tau), device=device, dtype=torch.bool)
+    run_v = torch.zeros((b,), device=device, dtype=torch.float32)
+    run_t = torch.zeros((b,), device=device, dtype=torch.float32)
+    run_ok = torch.zeros((b,), device=device, dtype=torch.bool)
+    for j in range(n_tau):
+        m = any_seen[:, j]
+        run_v = torch.where(m, iv2[:, j], run_v)
+        run_t = torch.where(m, tau_vec[j].expand(b), run_t)
+        run_ok = run_ok | m
+        left_v[:, j] = run_v
+        left_t[:, j] = run_t
+        has_l[:, j] = run_ok
+
+    right_v = torch.zeros_like(iv2)
+    right_t = torch.zeros_like(iv2)
+    has_r = torch.zeros((b, n_tau), device=device, dtype=torch.bool)
+    run_v = torch.zeros((b,), device=device, dtype=torch.float32)
+    run_t = torch.zeros((b,), device=device, dtype=torch.float32)
+    run_ok = torch.zeros((b,), device=device, dtype=torch.bool)
+    for j in range(n_tau - 1, -1, -1):
+        m = any_seen[:, j]
+        run_v = torch.where(m, iv2[:, j], run_v)
+        run_t = torch.where(m, tau_vec[j].expand(b), run_t)
+        run_ok = run_ok | m
+        right_v[:, j] = run_v
+        right_t[:, j] = run_t
+        has_r[:, j] = run_ok
+
+    tau_exp = tau_vec.view(1, n_tau).expand(b, n_tau)
+    denom = (right_t - left_t).clamp_min(1e-8)
+    alpha = ((tau_exp - left_t) / denom).clamp(0.0, 1.0)
+    lin = left_v + alpha * (right_v - left_v)
+
+    both = has_l & has_r
+    only_l = has_l & (~has_r)
+    only_r = (~has_l) & has_r
+    fb = torch.full_like(iv2, float(fallback_iv) ** 2)
+    filled_iv2 = torch.where(both, lin, fb)
+    filled_iv2 = torch.where(only_l, left_v, filled_iv2)
+    filled_iv2 = torch.where(only_r, right_v, filled_iv2)
+    final_iv2 = torch.where(any_seen, iv2, filled_iv2)
+    return (final_iv2 * tau_exp).clamp(1e-6, 20.0)
+
+
 def extract_causal_anchor_theta(
     context_surface: Tensor,
     surface_mask: Tensor | None,
@@ -216,8 +280,9 @@ def extract_causal_anchor_theta(
     """Extract strictly-causal masked carry-forward ATM variance curve ``(B, N_tau)``.
 
     Uses ONLY visible cells ``(surface_mask > 0.5) & (w > 1e-6)`` over ``context_surface``
-    (zero future leakage, zero mask leakage on hidden cells). Falls back cleanly along
-    observed strikes within the same tenor, then to a positive baseline curve ``0.55^2 * tau``.
+    (zero future leakage, zero mask leakage on hidden cells). Unseen strikes fall back to the
+    nearest observed strike within the same tenor, and unseen tenors interpolate ``iv^2 = w/tau``
+    across observed tenors of the same sample (asset-scale-invariant across 12% SPY and 70% BTC).
     """
     with torch.no_grad():
         w_seq = context_surface[:, :, 0].float()  # (B, T_ctx, N_k, N_tau)
@@ -226,10 +291,8 @@ def extract_causal_anchor_theta(
         device = w_seq.device
         tau = grid.tau_tensor(device=device, dtype=torch.float32)
         k_vec = grid.k_tensor(device=device, dtype=torch.float32)
-        default_curve = (0.55**2 * tau).view(1, n_tau).expand(b, n_tau)
-        default_w = default_curve.unsqueeze(1).expand(b, n_k, n_tau)
 
-        cur_w = default_w.clone()
+        cur_w = torch.zeros((b, n_k, n_tau), device=device, dtype=torch.float32)
         seen = torch.zeros((b, n_k, n_tau), device=device, dtype=torch.bool)
         for ti in range(t_ctx):
             m = obs[:, ti]
@@ -243,10 +306,12 @@ def extract_causal_anchor_theta(
         best_k = torch.argmin(masked_dist, dim=1, keepdim=True)  # (B, 1, N_tau)
         nearest_w = torch.gather(cur_w, dim=1, index=best_k).squeeze(1)  # (B, N_tau)
         any_seen = seen.any(dim=1)  # (B, N_tau)
-        theta_raw = torch.where(any_seen, nearest_w, default_curve)
+
+        # Interpolate unseen tenors in iv^2 = w / tau from observed tenors (no 55% Crypto smear!)
+        theta_raw = _interpolate_unseen_tenors_iv2(nearest_w, any_seen, tau, fallback_iv=0.25)
         # Enforce strictly positive non-decreasing ATM curve
-        mono, _ = torch.cummax(theta_raw.clamp(1e-5, 20.0), dim=-1)
-        ramp = torch.arange(n_tau, device=device, dtype=torch.float32) * 1e-5
+        mono, _ = torch.cummax(theta_raw.clamp(1e-6, 20.0), dim=-1)
+        ramp = torch.arange(n_tau, device=device, dtype=torch.float32) * 1e-6
         return mono + ramp
 
 
@@ -304,20 +369,23 @@ class HardESSVISurfaceHead(nn.Module):
         v_raw = raw[..., 2 * n_tau :]
 
         if anchor_theta is not None:
-            base = anchor_theta.to(device=z.device, dtype=torch.float32).clamp(1e-5, 20.0)
+            base = anchor_theta.to(device=z.device, dtype=torch.float32).clamp(1e-6, 20.0)
             while base.ndim < theta_raw.ndim:
                 base = base.unsqueeze(-2)
             base = base.expand_as(theta_raw)
             mono_base, _ = torch.cummax(base, dim=-1)
             base_inc_0 = mono_base[..., :1]
-            base_inc_rest = (mono_base[..., 1:] - mono_base[..., :-1]).clamp_min(1e-5)
+            base_inc_rest = (mono_base[..., 1:] - mono_base[..., :-1]).clamp_min(1e-6)
             base_inc = torch.cat((base_inc_0, base_inc_rest), dim=-1)
             mult = torch.exp(1.5 * torch.tanh(theta_raw))
-            increments = (base_inc * mult).clamp_min(1e-5)
+            increments = (base_inc * mult).clamp_min(1e-6)
         else:
-            increments = F.softplus(theta_raw - 3.0) + 1e-4
+            increments = F.softplus(theta_raw - 5.0) + 1e-5
 
         theta = torch.cumsum(increments, dim=-1)
+        # Tiny relative ramp guarantees strictly positive FP32 dw/dtau at ALL vol scales (5%..500%)
+        rel_ramp = 1.0 + 1e-3 * torch.arange(n_tau, device=z.device, dtype=torch.float32)
+        theta = theta * rel_ramp
         cap = torch.minimum(
             torch.full_like(theta, 2.0 * self.safety_margin),
             self.safety_margin * torch.sqrt(theta),

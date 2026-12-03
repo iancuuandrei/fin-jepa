@@ -20,6 +20,7 @@ from fin_jepa.data.databento_etl import (
 from fin_jepa.data.memmap_store import GPUResidentVolLiquidityBatcher, MemmapVolLiquidityStore
 from fin_jepa.data.synthetic import SyntheticVolLiquidityDataset
 from fin_jepa.eval.benchmark import (
+    _select_hedge_episode_origins,
     aggregate_multiseed_bundles,
     evaluate_model_on_batcher,
     format_benchmark_latex,
@@ -27,6 +28,7 @@ from fin_jepa.eval.benchmark import (
 )
 from fin_jepa.models.baselines import (
     TRANSFORMER_PRESETS,
+    CalibratedSSVIBaseline,
     StickyStrikePersistenceBaseline,
     SupervisedSameBackboneBaseline,
     SupervisedTransformerBaseline,
@@ -736,3 +738,62 @@ def test_equities_weekend_purged_splits_multiseed_and_per_asset_tables(tmp_path:
     assert "Table 4: Multi-Seed Aggregate Summary" in md
     assert "Table 5: Per-Asset Out-of-Sample Generalization Breakdown" in md
     assert "\\label{tab:multiseed}" in tex and "\\label{tab:per_asset}" in tex
+
+
+def test_low_vol_spy_missing_tenors_no_crypto_smear_and_rth_hedge_stride() -> None:
+    """Missing tenors on 13% IV SPY must interpolate cleanly (~13%, not 55%) with 0% arb."""
+    grid = SurfaceGrid()
+    tau = grid.tau_tensor().view(1, 1, 1, grid.n_tau)
+    k = grid.k_tensor().view(1, 1, grid.n_k, 1)
+    # Realistic 13% ATM SPY surface with modest equity put skew
+    iv_true = 0.13 + 0.15 * torch.relu(-k) + 0.04 * k.abs()
+    w_true = (iv_true.square() * tau).expand(16, 8, grid.n_k, grid.n_tau)
+    ctx_surf = torch.zeros((16, 8, 4, grid.n_k, grid.n_tau), dtype=torch.float32)
+    ctx_surf[:, :, 0] = w_true
+    ctx_micro = torch.zeros((16, 8, 32, 8), dtype=torch.float32)
+
+    # Completely drop intermediate tenors (e.g. missing listed expiries j=2, 5, 8)
+    mask = torch.ones((16, 8, grid.n_k, grid.n_tau), dtype=torch.float32)
+    for drop_j in (2, 5, 8):
+        mask[:, :, :, drop_j] = 0.0
+
+    # 1. Adaptive causal anchor must stay ~13% IV across ALL tenors (no 55% cummax smear!)
+    anchor = extract_causal_anchor_theta(ctx_surf, mask, grid)
+    anchor_iv_pct = torch.sqrt(anchor / grid.tau_tensor().view(1, -1)) * 100.0
+    assert float((anchor_iv_pct - 13.0).abs().max().item()) < 2.0
+
+    # Mutating masked-out tenors must cause ZERO bit change
+    ctx_mut = ctx_surf.clone()
+    ctx_mut[:, :, 0][mask < 0.5] = 9.0
+    anchor_mut = extract_causal_anchor_theta(ctx_mut, mask, grid)
+    assert torch.allclose(anchor, anchor_mut, atol=0.0)
+
+    # 2. HardESSVISurfaceHead at zero-init must immediately match ~13% IV with 0.00% arb
+    head = HardESSVISurfaceHead(in_dim=32, grid=grid, hidden_dim=64)
+    w_hat, _ = head(torch.zeros((16, 32)), anchor_theta=anchor)
+    atm_idx = int(torch.argmin(grid.k_tensor().abs()).item())
+    hat_atm_iv = torch.sqrt(w_hat[:, atm_idx, :] / grid.tau_tensor().view(1, -1)) * 100.0
+    assert float((hat_atm_iv - 13.0).abs().mean().item()) < 1.0
+    assert float((hat_atm_iv - 13.0).abs().max().item()) < 3.0
+    arb_e = static_arbitrage_diagnostics(w_hat, grid.k_tensor(), grid.tau_tensor())
+    assert arb_e.calendar_violation_rate == 0.0
+    assert arb_e.butterfly_violation_rate == 0.0
+
+    # 3. Calibrated SSVI (via StickyStrike) must also stay near 13% IV (not 27%!) with 0.00% arb
+    ssvi = CalibratedSSVIBaseline(n_horizons=4, grid=grid)
+    out_s = ssvi(ctx_surf, ctx_micro, surface_mask=mask)
+    ssvi_atm_iv = (
+        torch.sqrt(out_s["w_ctx_hat"][:, atm_idx, :] / grid.tau_tensor().view(1, -1)) * 100.0
+    )
+    assert float((ssvi_atm_iv - 13.0).abs().max().item()) < 2.0
+    arb_s = static_arbitrage_diagnostics(out_s["w_fut_hat"], grid.k_tensor(), grid.tau_tensor())
+    assert arb_s.calendar_violation_rate == 0.0
+    assert arb_s.butterfly_violation_rate == 0.0
+
+    # 4. Short RTH-length split (~600 origins) must step down stride to yield >= 16 hedge paths
+    rth_batcher = _make_batcher(n_steps=700, seed=31)
+    paths, chosen_stride = _select_hedge_episode_origins(
+        rth_batcher, episode_len=13, step_stride=12, max_paths=128, min_paths=16
+    )
+    assert len(paths) >= 16
+    assert chosen_stride < 12
