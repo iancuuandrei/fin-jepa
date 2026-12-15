@@ -25,6 +25,9 @@ from torch import Tensor
 
 from fin_jepa.runtime.resilient_io import atomic_write_json
 
+# v3 uses nominal-tenor variance and one exposure snapshot per contract/bar.
+SHARD_SCHEMA = "navl-memmap-v3"
+
 
 @dataclass(frozen=True, slots=True)
 class MemmapManifest:
@@ -52,6 +55,7 @@ class MemmapManifest:
     bars_per_year: float = 105120.0
     trading_bars_per_day: int = 288
     has_bar_timestamps: bool = False
+    auxiliary_sha256: dict[str, str] | None = None
 
 
 def _sha256_file(path: Path) -> str:
@@ -109,6 +113,8 @@ class MemmapVolLiquidityStore:
         """Atomically persist contiguous memmap tensors + SHA-256 three-clock manifest."""
         out_dir = Path(root)
         out_dir.mkdir(parents=True, exist_ok=True)
+        if (out_dir / "manifest.json").exists():
+            cls(out_dir).require_current()
         np_dtype = np.float16 if storage_dtype == "float16" else np.float32
 
         s_arr = np.ascontiguousarray(surfaces, dtype=np_dtype)
@@ -135,6 +141,8 @@ class MemmapVolLiquidityStore:
         if m_arr.shape != (n_steps, n_k, n_tau) or u_arr.shape[0] != n_steps:
             raise ValueError("Mismatched step/grid shapes across memmap arrays.")
 
+        if v_arr.shape != (n_steps,) or p_arr.shape != (n_steps,):
+            raise ValueError("spot_vol and spreads must have one value per bar")
         if valid_bar_mask is None:
             vbm = np.ones((n_steps,), dtype=np.uint8)
         else:
@@ -180,7 +188,7 @@ class MemmapVolLiquidityStore:
         )
 
         manifest = MemmapManifest(
-            schema_version="navl-memmap-v2",
+            schema_version=SHARD_SCHEMA,
             n_steps=int(n_steps),
             c_surf=int(c_surf),
             n_k=int(n_k),
@@ -202,6 +210,11 @@ class MemmapVolLiquidityStore:
             bars_per_year=eff_bpy,
             trading_bars_per_day=eff_tbpd,
             has_bar_timestamps=has_ts,
+            auxiliary_sha256={
+                path.name: _sha256_file(path)
+                for path in [mask_path, vol_path, spd_path, vbm_path]
+                + ([out_dir / "bar_timestamps_ms.bin"] if has_ts else [])
+            },
         )
         # Write manifest atomically LAST so incomplete writes never appear ready
         atomic_write_json(out_dir / "manifest.json", asdict(manifest))
@@ -226,6 +239,30 @@ class MemmapVolLiquidityStore:
                 raise ValueError(f"surfaces.bin SHA-256 checksum mismatch in {self.root}.")
             if _sha256_file(self.root / "micro.bin") != manifest.micro_sha256:
                 raise ValueError(f"micro.bin SHA-256 checksum mismatch in {self.root}.")
+            for filename in (
+                "observed_mask.bin",
+                "spot_vol.bin",
+                "spreads.bin",
+                "valid_bar_mask.bin",
+                "bar_timestamps_ms.bin",
+            ):
+                if filename == "bar_timestamps_ms.bin" and not manifest.has_bar_timestamps:
+                    continue
+                if manifest.schema_version == SHARD_SCHEMA and (
+                    not manifest.auxiliary_sha256
+                    or _sha256_file(self.root / filename) != manifest.auxiliary_sha256.get(filename)
+                ):
+                    raise ValueError(f"{filename} SHA-256 checksum mismatch in {self.root}.")
+        return manifest
+
+    def require_current(self) -> MemmapManifest:
+        """Allow legacy inspection via open_arrays, never train on stale tensor semantics."""
+        manifest = self.load_manifest()
+        if manifest.schema_version != SHARD_SCHEMA:
+            raise ValueError(
+                f"{self.root} uses {manifest.schema_version}. Rebuild from raw data into a "
+                f"new directory ({SHARD_SCHEMA}) before training or evaluation."
+            )
         return manifest
 
     def open_valid_bar_mask(self, n_steps: int) -> np.ndarray:
@@ -239,7 +276,7 @@ class MemmapVolLiquidityStore:
     def open_bar_timestamps_ms(self, manifest: MemmapManifest) -> np.ndarray:
         """Return exact int64 UTC ms timestamps per bar (or linear fallback for v1 shards)."""
         ts_path = self.root / "bar_timestamps_ms.bin"
-        if ts_path.exists():
+        if manifest.has_bar_timestamps and ts_path.exists():
             arr = np.memmap(ts_path, mode="r", dtype=np.int64, shape=(manifest.n_steps,))
             return np.array(arr, copy=True)
         if manifest.start_ts_ms > 0:
@@ -663,6 +700,7 @@ class GPUResidentVolLiquidityBatcher:
             ]
         ] = []
         for st in resolved:
+            st.require_current()
             manifest, s_mm, om_mm, u_mm, v_mm, p_mm = st.open_arrays(
                 verify_checksums=verify_checksums
             )
@@ -702,6 +740,12 @@ class GPUResidentVolLiquidityBatcher:
         prev_tbpd = ref.trading_bars_per_day
 
         for idx, (m, s, om, u, v, p, vbm, ts_arr) in enumerate(loaded):
+            if (m.bar_minutes, m.trading_bars_per_day, m.bars_per_year) != (
+                ref.bar_minutes,
+                ref.trading_bars_per_day,
+                ref.bars_per_year,
+            ):
+                raise ValueError("Mixed bar frequencies or trading calendars in shard pool")
             if (m.c_surf, m.n_k, m.n_tau, m.l_sub, m.c_micro) != (
                 ref.c_surf,
                 ref.n_k,
@@ -725,10 +769,12 @@ class GPUResidentVolLiquidityBatcher:
                 is_rth = m.trading_bars_per_day < 200 and prev_tbpd < 200
                 max_seam_gap_ms = 5 * 86_400 * 1000 if is_rth else int(bar_ms * 1.5)
                 gap_ms = m.start_ts_ms - prev_end_ms
+                if same_asset and m.start_ts_ms > 0 and prev_end_ms > m.start_ts_ms:
+                    raise ValueError(f"Overlapping shards for {m.asset_id}")
                 contiguous_time = (
                     m.start_ts_ms > 0
                     and prev_end_ms > 0
-                    and (-int(bar_ms * 1.5) <= gap_ms <= max_seam_gap_ms)
+                    and (0 <= gap_ms <= max_seam_gap_ms if is_rth else gap_ms == 0)
                 )
                 if not (same_asset and contiguous_time):
                     cur_seg += 1

@@ -5,8 +5,7 @@ Implements:
 2. Exact backward Dynamic Programming Adapted-Sinkhorn (Eckstein & Pammer, 2024)
    on discrete conditional transition trees (verifiable on Backhoff-Veraguas et al.'s
    filtration-leakage counterexample);
-3. Batched GPU LatentAdaptedWassersteinLoss operating on conditional multi-step
-   JEPA predictive distributions vs. adapted empirical target transitions.
+3. Legacy aw2 option: average of conditional marginal Sinkhorn losses.
 """
 
 from __future__ import annotations
@@ -124,14 +123,11 @@ def adapted_sinkhorn_tree_distance(
 
 
 class LatentAdaptedWassersteinLoss(nn.Module):
-    """Differentiable bicausal Adapted-Sinkhorn transition loss for JEPA world models.
+    """Legacy aw2 option, a per-horizon conditional Sinkhorn surrogate.
 
-    Matches conditional predictive transition laws P_hat(Z_{t+h} | Z_t) against
-    adapted kernel-smoothed empirical target transitions P_emp(Z_{t+h} | Z_t) via
-    stepwise bicausal coupling + reparameterized conditional particle clouds.
-
-    Preserves multimodal/heteroskedastic Gamma-Flip & liquidity-drain tails while
-    preventing filtration-leakage artifacts that destabilize downstream hedging.
+    This compares marginal clouds independently. It cannot identify path
+    dependence or compute a bicausal transport distance. The class name and
+    result key are retained for existing experiment configurations.
     """
 
     def __init__(
@@ -157,7 +153,7 @@ class LatentAdaptedWassersteinLoss(nn.Module):
         pred_log_std: Tensor,
         target_z: Tensor,
     ) -> dict[str, Tensor]:
-        """Compute bicausal adapted Sinkhorn loss across horizons.
+        """Average conditional Sinkhorn divergences across horizons.
 
         Args:
             context_z: ``(B, D)`` current fused context latent z_t (detached for neighbor lookup).
@@ -190,11 +186,7 @@ class LatentAdaptedWassersteinLoss(nn.Module):
             eps = torch.randn((b, h, self.num_particles, d), device=mu.device, dtype=torch.float32)
             pred_clouds = mu.unsqueeze(2) + std.unsqueeze(2) * eps
 
-            # Backward-DP bicausal coupling across ordered horizons h = H-1 .. 0
-            # At each horizon, conditional clouds are coupled via debiased Sinkhorn;
-            # earlier horizons accumulate discounted future conditional mismatch.
             horizon_aw2: list[Tensor] = []
-            carry = torch.zeros((b,), device=mu.device, dtype=torch.float32)
             for hi in range(h - 1, -1, -1):
                 # Normalize ground cost by dimension D so epsilon scale is dimension-invariant
                 step_div = sinkhorn_divergence(
@@ -204,7 +196,6 @@ class LatentAdaptedWassersteinLoss(nn.Module):
                     n_iters=self.n_iters,
                 )
                 horizon_aw2.append(step_div)
-                carry = step_div + 0.5 * carry
 
             aw2_loss = torch.stack(horizon_aw2, dim=1).mean()
             # Proper scoring rule anchor (Gaussian NLL on exact paired realization)

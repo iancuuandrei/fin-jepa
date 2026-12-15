@@ -10,14 +10,18 @@ TorchDynamo caches between jobs, respects ``--max-minutes``, and optionally laun
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import gc
+import hashlib
 import json
 import sys
 import time
 import traceback
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import torch
 import yaml
 
@@ -30,7 +34,9 @@ import colab_train_blackwell  # noqa: E402
 import evaluate_benchmark  # noqa: E402
 import train_baselines  # noqa: E402
 
-from fin_jepa.runtime.resilient_io import PauseSignalGuard, ResumableLedger  # noqa: E402
+from fin_jepa.data.databento_etl import build_us_rth_bar_grid  # noqa: E402
+from fin_jepa.data.memmap_store import MemmapVolLiquidityStore  # noqa: E402
+from fin_jepa.runtime.resilient_io import PauseSignalGuard, ResumableLedger, atomic_write_json  # noqa: E402
 
 
 def _cleanup_between_jobs() -> None:
@@ -40,6 +46,64 @@ def _cleanup_between_jobs() -> None:
     gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
+
+
+def validate_market_shards(paths: list[Path], contract: dict[str, Any]) -> None:
+    """Reject missing months and empty or malformed v3 data before a paper sweep."""
+    required = {(asset, month) for asset in contract["assets"] for month in contract["months"]}
+    seen: set[tuple[str, str]] = set()
+    for path in paths:
+        store = MemmapVolLiquidityStore(path)
+        store.require_current()
+        m, s, mask, micro, rv, spread = store.open_arrays(verify_checksums=True)
+        ts = store.open_bar_timestamps_ms(m)
+        month = datetime.fromtimestamp(m.start_ts_ms / 1000, tz=UTC).strftime("%Y-%m")
+        key = (m.asset_id, month)
+        if key in seen or key not in required:
+            raise ValueError(f"Duplicate or unexpected market shard: {key}")
+        seen.add(key)
+        if (m.bar_minutes, m.n_k, m.n_tau, m.c_surf, m.l_sub, m.c_micro) != (5, 16, 12, 4, 32, 8):
+            raise ValueError(f"Unexpected paper grid or channel layout: {path}")
+        if (
+            m.trading_bars_per_day != contract["bars_per_day"]
+            or not m.valid_bars
+            or not np.all(np.diff(ts) > 0)
+            or not np.any(mask)
+            or not np.array_equal(mask > 0, s[:, 0] > 0)
+            or not np.any(s[:, 3])
+            or not np.any(micro[:, :, 6])
+            or np.any(rv <= 0)
+            or np.any(spread <= 0)
+        ):
+            raise ValueError(f"Invalid timestamps, labels or missing exposures: {path}")
+        first = np.datetime64(month, "M")
+        after = first + np.timedelta64(1, "M")
+        if contract["bars_per_day"] == 288:
+            expected = np.arange(
+                first.astype("datetime64[ms]").astype(int),
+                after.astype("datetime64[ms]").astype(int),
+                300000,
+                dtype=np.int64,
+            )
+        else:
+            if not m.has_bar_timestamps:
+                raise ValueError(f"Missing equity session timestamps: {path}")
+            expected = build_us_rth_bar_grid(f"{month}-01", f"{after}-01")[0] // 1_000_000
+        if not np.array_equal(ts, expected):
+            raise ValueError(f"Incomplete or off-session study month: {path}")
+    if required != seen:
+        raise ValueError(f"Missing market shards: {sorted(required - seen)}")
+
+
+def _source_digest() -> str:
+    """Bind resumes to the implementation, independent of OS line endings."""
+    root = _SCRIPTS_DIR.parent
+    digest = hashlib.sha256()
+    for pattern in ("src/fin_jepa/**/*.py", "native/*.cpp", "scripts/*.py"):
+        for path in sorted(root.glob(pattern)):
+            digest.update(path.relative_to(root).as_posix().encode())
+            digest.update(path.read_text(encoding="utf-8").encode())
+    return digest.hexdigest()
 
 
 def run_supervisor(
@@ -67,6 +131,33 @@ def run_supervisor(
 
     root = Path(state_dir)
     root.mkdir(parents=True, exist_ok=True)
+    # Validate ahead of ledger skips, including when every old job is marked done.
+    paths = colab_train_blackwell.resolve_shard_dirs(memmap_dir, memmap_dirs)
+    if not jobs or len({job["id"] for job in jobs}) != len(jobs):
+        raise ValueError("A sweep requires unique job IDs and at least one job")
+    if "paper_data" in queue_cfg:
+        validate_market_shards(paths, queue_cfg["paper_data"])
+        if not (val_fraction > 0 and test_fraction > 0 and purge_bars >= 68):
+            raise ValueError("Paper sweeps require purged train, validation and test splits")
+        prefer_final = queue_cfg["paper_data"]["checkpoint"] == "final"
+    manifests = [MemmapVolLiquidityStore(path).require_current() for path in paths]
+    signature = {
+        "schema": "fin-jepa-sweep-v3",
+        "source_sha256": _source_digest(),
+        "queue": queue_cfg,
+        "config": yaml.safe_load(Path(base_config).read_text(encoding="utf-8")),
+        "splits": [val_fraction, test_fraction, purge_bars, eval_every],
+        "shards": [dataclasses.asdict(m) for m in manifests],
+        "evaluation": [prefer_final, bootstrap_reps, max_eval_windows],
+    }
+    receipt = root / "sweep.json"
+    if receipt.exists():
+        if json.loads(receipt.read_text(encoding="utf-8")) != signature:
+            raise ValueError("Sweep configuration or shards changed. Use a new state directory.")
+    elif (root / "supervisor_state.json").exists() or (root / "checkpoints").exists():
+        raise ValueError("Unversioned supervisor state. Use a new state directory.")
+    else:
+        atomic_write_json(receipt, signature)
     ledger = ResumableLedger(root / "supervisor_state.json")
     t_global = time.monotonic()
 
@@ -78,6 +169,10 @@ def run_supervisor(
         for job in jobs:
             job_id = str(job["id"])
             if ledger.is_done(job_id):
+                if "paper_data" in queue_cfg:
+                    suffix = "*.resume.pt" if prefer_final else "*.best.pt"
+                    if not any((root / "checkpoints" / job_id).glob(suffix)):
+                        raise ValueError(f"Missing {suffix} for completed job {job_id}")
                 completed += 1
                 continue
             if guard.pause_requested:
@@ -190,7 +285,7 @@ def run_supervisor(
     benchmark_done = False
     bench_out = Path(benchmark_output_dir) if benchmark_output_dir else (root / "paper_benchmark")
 
-    if auto_benchmark and remaining == 0 and paused == 0 and completed > 0:
+    if auto_benchmark and completed == len(jobs) and completed > 0:
         if not ledger.is_done("__paper_benchmark__"):
             job_ids = [str(j["id"]) for j in jobs]
             eval_args = [
@@ -213,6 +308,14 @@ def run_supervisor(
                 "--output-dir",
                 str(bench_out),
             ]
+            if "paper_data" in queue_cfg:
+                eval_args += [
+                    "--strict-paper",
+                    "--block-len",
+                    str(queue_cfg["paper_data"]["block_len"]),
+                ]
+            if queue_cfg.get("primary_name"):
+                eval_args += ["--primary-name", str(queue_cfg["primary_name"])]
             if prefer_final:
                 eval_args.append("--prefer-final")
             if memmap_dirs:
@@ -234,6 +337,8 @@ def run_supervisor(
             benchmark_done = True
             _cleanup_between_jobs()
         else:
+            if not (bench_out / "paper_results.json").exists():
+                raise ValueError("Completed benchmark has no results in the selected directory")
             benchmark_done = True
 
     report = {
@@ -252,8 +357,8 @@ def run_supervisor(
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Pausable multi-run NAVL-AW-JEPA supervisor")
-    parser.add_argument("--queue", default="configs/v2_queue_8m.yaml")
-    parser.add_argument("--state-dir", default="runs/supervisor")
+    parser.add_argument("--queue", default="configs/v3_queue_8m.yaml")
+    parser.add_argument("--state-dir", default="runs/supervisor_v3")
     parser.add_argument("--memmap-dir", default=None)
     parser.add_argument("--memmap-dirs", nargs="+", default=None)
     parser.add_argument("--val-fraction", type=float, default=0.15)
@@ -269,7 +374,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--cpu", action="store_true")
     parser.add_argument("--no-compile", action="store_true")
     args = parser.parse_args(argv)
-    run_supervisor(
+    report = run_supervisor(
         queue_path=args.queue,
         state_dir=args.state_dir,
         memmap_dir=args.memmap_dir,
@@ -287,6 +392,8 @@ def main(argv: list[str] | None = None) -> None:
         bootstrap_reps=int(args.bootstrap_reps),
         max_eval_windows=int(args.max_eval_windows),
     )
+    if report["failed"]:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

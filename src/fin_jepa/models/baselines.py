@@ -772,12 +772,12 @@ class LightGBMTabularBaseline(nn.Module):
         term_slope = atm_long - atm_short
         wing_skew = log_w_cur[:, put_idx, mid_tau] - log_w_cur[:, call_idx, mid_tau]
 
-        # Strictly masked Dealer GEX channel (channel 1) + last-bar observation coverage
+        # Strictly masked signed log GEX (channel 2) + last-bar observation coverage
         obs_bool = (
             (surface_mask > 0.5) if surface_mask is not None else (context_surface[:, :, 0] > 1e-6)
         )
         obs_f = obs_bool.float()
-        gex_raw = context_surface[:, :, 1].float()
+        gex_raw = context_surface[:, :, 2].float()
         gex_masked = torch.where(obs_bool, gex_raw, torch.zeros_like(gex_raw))
         obs_last_cnt = obs_f[:, -1].sum(dim=(-2, -1)).clamp_min(1.0)
         obs_ctx_cnt = obs_f.sum(dim=(1, 2, 3)).clamp_min(1.0)
@@ -909,24 +909,24 @@ class LightGBMTabularBaseline(nn.Module):
             order = torch.argsort(ts_all[origins_cpu], stable=True)
             origins_cpu = origins_cpu[order]
             sort_keys = ts_all[origins_cpu].numpy().astype(np.int64)
-            purge_gap = max(train_batcher.horizons) * max(train_batcher.bar_minutes, 1) * 60_000
+            end_keys = ts_all[origins_cpu + train_batcher.window_len - 1].numpy()
         else:
             origins_cpu, _ = torch.sort(origins_cpu)
             sort_keys = origins_cpu.numpy().astype(np.int64)
-            purge_gap = max(train_batcher.horizons)
+            end_keys = sort_keys + train_batcher.window_len - 1
 
         # Purged chronological 85/15 split inside Train for leak-free LightGBM early stopping
         val_start = max(16, int(round(0.85 * n_take)))
         if val_start >= n_take - 8:
             val_start = max(8, int(round(0.80 * n_take)))
-        val_cutoff_key = int(sort_keys[min(val_start, n_take - 1)]) - int(purge_gap)
-        fit_mask = sort_keys <= val_cutoff_key
-        if int(fit_mask.sum()) < max(16, int(0.50 * n_take)):
-            # Tiny synthetic batcher fallback without purge starvation
-            fit_idx = np.arange(0, val_start, dtype=np.int64)
-        else:
-            fit_idx = np.nonzero(fit_mask)[0].astype(np.int64)
-        val_idx = np.arange(val_start, n_take, dtype=np.int64)
+        # Purge the entire context plus all targets, using actual timestamps
+        # across overnight/weekend gaps. Small samples disable early stopping.
+        boundary = sort_keys[min(val_start, n_take - 1)]
+        fit_idx = np.flatnonzero(end_keys < boundary)
+        val_idx = np.flatnonzero(sort_keys >= boundary)
+        if fit_idx.size < 16 or val_idx.size < 8:
+            fit_idx = np.arange(n_take, dtype=np.int64)
+            val_idx = np.empty(0, dtype=np.int64)
 
         dev = train_batcher.device
         mask_gen = torch.Generator(device=dev).manual_seed(seed + 37)

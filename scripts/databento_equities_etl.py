@@ -29,6 +29,7 @@ from fin_jepa.data.databento_estimator import (
     estimate_databento_plan,
 )
 from fin_jepa.data.databento_etl import compile_databento_dbn_files, download_databento_guarded
+from fin_jepa.data.memmap_store import MemmapVolLiquidityStore
 
 
 def _month_windows(start_date: str, end_date: str) -> list[tuple[str, str, str]]:
@@ -125,6 +126,12 @@ def run_equities_etl(args: argparse.Namespace) -> dict[str, Any]:
 
     months = _month_windows(args.start_date, args.end_date)
     remaining_budget = float(args.max_budget_usd)
+
+    for _, _, tag in months:
+        for sym in symbols:
+            shard = out_root / f"{sym.lower()}_{tag}"
+            if (shard / "manifest.json").exists():
+                MemmapVolLiquidityStore(shard).require_current()
 
     for m_start, m_end, tag in months:
         pending_syms = [
@@ -232,7 +239,7 @@ def run_equities_etl(args: argparse.Namespace) -> dict[str, Any]:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Budget-guarded Databento US Equities (OPRA + ITCH) -> navl-memmap-v2 ETL"
+        description="Budget-guarded Databento US Equities (OPRA + ITCH) -> navl-memmap-v3 ETL"
     )
     parser.add_argument("--symbols", nargs="+", default=["SPY", "QQQ"])
     parser.add_argument("--start-date", default="2024-06-01")

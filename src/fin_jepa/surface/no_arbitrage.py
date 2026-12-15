@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+import numpy as np
 import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
@@ -44,8 +45,22 @@ class SurfaceGrid:
             raise ValueError("tau_days length must equal n_tau >= 2.")
         if any(b <= a for a, b in zip(self.tau_days, self.tau_days[1:], strict=False)):
             raise ValueError("tau_days must be strictly increasing.")
-        if self.tau_days[0] <= 0.0:
+        if not (
+            math.isfinite(self.k_min) and math.isfinite(self.k_max) and self.k_min < self.k_max
+        ):
+            raise ValueError("SurfaceGrid needs increasing finite strike bounds")
+        if not all(math.isfinite(x) for x in self.tau_days) or self.tau_days[0] <= 0.0:
             raise ValueError("tau_days must be strictly positive.")
+
+    def binning(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Nearest-node cell boundaries, with the original finite observation support."""
+        k = np.linspace(self.k_min, self.k_max, self.n_k)
+        tau = np.asarray(self.tau_days, dtype=np.float64) / 365.0
+        return (
+            np.r_[self.k_min, (k[:-1] + k[1:]) / 2, np.nextafter(self.k_max, np.inf)],
+            np.r_[0.0, (tau[:-1] + tau[1:]) / 2, tau[-1] * 1.5],
+            tau,
+        )
 
     def k_tensor(
         self,
@@ -325,11 +340,18 @@ class HardESSVISurfaceHead(nn.Module):
         u_0, v_0 in (0.02 * cap_0, 0.98 * cap_0)
         u_j in [u_{j-1}, min(cap_j, (theta_j / theta_{j-1}) * u_{j-1})]
         v_j in [v_{j-1}, min(cap_j, (theta_j / theta_{j-1}) * v_{j-1})]
-    which mathematically guarantees:
-    - 0.00% Calendar Arbitrage (dw/dtau >= 0 for ALL k in R);
-    - 0.00% Durrleman Butterfly Arbitrage (g(k, tau) >= 0 for ALL k in R);
-    - Independent per-tenor skew rho_j = (u_j - v_j) / (u_j + v_j) (including sign flips from
-      short-dated put skew to long-dated call skew) and optional causal ATM anchor modulation.
+    Let M=max(u,v)=psi*(1+abs(rho)). The cap gives M<4 and
+    psi*M <= M^2 < 4*theta, sufficient for the SSVI butterfly bounds.
+    Linear interpolation of (theta,u,v) preserves the concave cap and
+    0 <= x' <= x*theta'/theta for each wing x, by the endpoint ratios.
+
+    For fixed forward log-moneyness k, y=k/(2w) satisfies
+    theta/w = (1-u*y)*(1+v*y), with both factors positive. Implicit
+    differentiation of the quadratic in evaluate_slices gives w' the sign
+    of theta'/w + u'*y*(1+v*y) - v'*y*(1-u*y). For y>=0 the lower
+    bound is (theta'/theta)*(1-u*y), and for y<0 exchange u and v
+    and negate y. Thus w is nondecreasing across the interpolated range.
+    Grid finite differences are a separate numerical diagnostic.
     """
 
     k_grid: Tensor
@@ -345,6 +367,8 @@ class HardESSVISurfaceHead(nn.Module):
     ) -> None:
         super().__init__()
         self.grid = grid or SurfaceGrid()
+        if not 0.0 < safety_margin < 2.0:
+            raise ValueError("eSSVI safety_margin must be between 0 and 2, exclusively")
         self.safety_margin = float(safety_margin)
         self.register_buffer("k_grid", self.grid.k_tensor())
         self.register_buffer("tau_grid", self.grid.tau_tensor())
@@ -383,7 +407,7 @@ class HardESSVISurfaceHead(nn.Module):
             increments = F.softplus(theta_raw - 5.0) + 1e-5
 
         theta = torch.cumsum(increments, dim=-1)
-        # Tiny relative ramp guarantees strictly positive FP32 dw/dtau at ALL vol scales (5%..500%)
+        # Separate adjacent ATM levels even after float32 rounding.
         rel_ramp = 1.0 + 1e-3 * torch.arange(n_tau, device=z.device, dtype=torch.float32)
         theta = theta * rel_ramp
         cap = torch.minimum(
@@ -408,29 +432,49 @@ class HardESSVISurfaceHead(nn.Module):
 
         u = torch.stack(u_list, dim=-1)
         v = torch.stack(v_list, dim=-1)
-        psi = 0.5 * (u + v)
-        rho = ((u - v) / (u + v).clamp_min(1e-8)).clamp(-0.98, 0.98)
-        return {"theta": theta, "psi": psi, "rho": rho, "u": u, "v": v}
+        return self._wing_params(theta, u, v)
+
+    @staticmethod
+    def _wing_params(theta: Tensor, u: Tensor, v: Tensor) -> dict[str, Tensor]:
+        # A separate clamp on rho would change the implied wings.
+        return {"theta": theta, "psi": 0.5 * (u + v), "rho": (u - v) / (u + v), "u": u, "v": v}
+
+    def interpolate_params(self, params: dict[str, Tensor], tau: Tensor) -> dict[str, Tensor]:
+        """Interpolate (theta, u, v) linearly between tenor nodes, without extrapolation."""
+        nodes = self.tau_grid.to(params["theta"])
+        query = tau.to(nodes)
+        if query.ndim != 1 or not bool(((query >= nodes[0]) & (query <= nodes[-1])).all()):
+            raise ValueError("Expected a vector of maturities within the tenor grid")
+        hi = torch.searchsorted(nodes, query.contiguous()).clamp(1, nodes.numel() - 1)
+        lo = hi - 1
+        f = (query - nodes[lo]) / (nodes[hi] - nodes[lo])
+
+        def interp(x: Tensor) -> Tensor:
+            return torch.lerp(x[..., lo], x[..., hi], f)
+
+        return self._wing_params(interp(params["theta"]), interp(params["u"]), interp(params["v"]))
+
+    @staticmethod
+    def evaluate_slices(params: dict[str, Tensor], k_grid: Tensor) -> Tensor:
+        """Positive root of w^2 - (theta + (u-v)k/2)w - uv k^2/4 = 0."""
+        theta = params["theta"].unsqueeze(-2)
+        u = params["u"].unsqueeze(-2)
+        v = params["v"].unsqueeze(-2)
+        k = k_grid.to(theta).view(-1, 1)
+        a = theta + 0.5 * (u - v) * k
+        b = u * v * k.square()
+        root = torch.sqrt(a.square() + b)
+        # Rationalize the negative branch to avoid subtractive cancellation.
+        denom = torch.where(a < 0, root - a, torch.ones_like(a))
+        return 0.5 * torch.where(a < 0, b / denom, a + root)
 
     def forward(
         self, z: Tensor, *, anchor_theta: Tensor | None = None
     ) -> tuple[Tensor, dict[str, Tensor]]:
-        """Decode latent ``(..., in_dim)`` into arbitrage-free eSSVI ``(..., N_k, N_tau)``."""
+        """Decode latent states to eSSVI slices on the configured grid."""
         with torch.autocast(device_type=z.device.type, enabled=False):
-            zf = z.float()
-            params = self.decode_params(zf, anchor_theta=anchor_theta)
-            theta = params["theta"].unsqueeze(-2)  # (..., 1, N_tau)
-            psi = params["psi"].unsqueeze(-2)  # (..., 1, N_tau)
-            rho = params["rho"].unsqueeze(-2)  # (..., 1, N_tau)
-            k = self.k_grid.to(device=zf.device, dtype=torch.float32).view(
-                *([1] * (zf.ndim - 1)), -1, 1
-            )
-            pk = psi * k
-            radicand = (pk + rho * theta).square() + theta.square() * (
-                1.0 - rho.square()
-            ).clamp_min(1e-6)
-            w = 0.5 * (theta + rho * pk + torch.sqrt(radicand))
-            return w.clamp_min(1e-7), params
+            params = self.decode_params(z.float(), anchor_theta=anchor_theta)
+            return self.evaluate_slices(params, self.k_grid), params
 
 
 def _norm_cdf(x: Tensor) -> Tensor:

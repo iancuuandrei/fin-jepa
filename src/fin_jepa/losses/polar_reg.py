@@ -64,12 +64,14 @@ if hasattr(torch, "compiler") and hasattr(torch.compiler, "disable"):
 
 
 class PolarRegLoss(nn.Module):
-    """Polar marginal regularizer (Richeek Das & Pratik Chaudhari, arXiv:2611.31216).
+    """Single-view PolarReg with detached targets (Das & Chaudhari, Eq. 10).
 
     Decomposes batch embeddings u_i = rho_i * u_hat_i and matches ONLY the
     separate radial (chi_d) and angular (uniform S^{d-1} pairwise inner-product)
-    marginals without enforcing rho _|_ u_hat. This preserves norm-direction
-    coupling (stress/uncertainty scale coupled to market regime cone).
+    marginals without imposing independence. With one embedding per context,
+    the view mean is the embedding itself. Unit step sizes give the radial
+    quantile and the retracted Gauss-Newton direction. Set naive=True to
+    reproduce the direct, dimension-scaled quantile loss used by v2.
     """
 
     def __init__(
@@ -79,6 +81,7 @@ class PolarRegLoss(nn.Module):
         angular_weight: float = 1.0,
         max_angular_samples: int | None = 2048,
         eps: float = 1e-6,
+        naive: bool = False,
     ) -> None:
         super().__init__()
         self.radial_weight = float(radial_weight)
@@ -87,6 +90,7 @@ class PolarRegLoss(nn.Module):
             int(max_angular_samples) if max_angular_samples is not None else None
         )
         self.eps = float(eps)
+        self.naive = naive
 
     def forward(self, embeddings: Tensor) -> dict[str, Tensor]:
         if embeddings.ndim != 2 or embeddings.shape[0] < 4 or embeddings.shape[1] < 2:
@@ -95,6 +99,9 @@ class PolarRegLoss(nn.Module):
         with torch.autocast(device_type=embeddings.device.type, enabled=False):
             u = embeddings.float()
             b, d = u.shape
+
+            if not self.naive:
+                return self._target_loss(u)
 
             # Radial marginal matching against chi_d quantiles (scaled by 1/sqrt(d))
             norms = torch.sqrt(u.square().sum(dim=-1) + self.eps)
@@ -128,13 +135,45 @@ class PolarRegLoss(nn.Module):
                 "std_norm": norms.std().detach(),
             }
 
+    def _target_loss(self, z: Tensor) -> dict[str, Tensor]:
+        with torch.no_grad():
+            n, d = z.shape
+            if self.max_angular_samples is not None and n > self.max_angular_samples:
+                raise ValueError("Increase max_angular_samples to cover the full PolarReg batch")
+            r = z.norm(dim=-1, keepdim=True)
+            direction = z / r.clamp_min(self.eps)
+            radii = _quantiles_tensor("chi", n, d, z.device)
+            target_r = torch.empty_like(r).scatter_(0, r.argsort(dim=0), radii[:, None])
+            i, j = _triu_indices_cached(n, z.device)
+            dots = (direction @ direction.T)[i, j]
+            quantiles = _quantiles_tensor("sphere", dots.numel(), d, z.device)
+            gaps = torch.empty_like(dots).scatter_(0, dots.argsort(), quantiles) - dots
+            # Symmetric pair errors, then project each row onto the sphere tangent.
+            errors = z.new_zeros((n, n))
+            errors[i, j] = gaps
+            g = (errors + errors.T) @ direction
+            g = g - (g * direction).sum(-1, keepdim=True) * direction
+            jac = g @ direction.T
+            c = jac[i, j] + jac[j, i]
+            alpha = (c @ gaps) / (c @ c).clamp_min(1e-12)
+            moved = direction + self.angular_weight * alpha * g
+            moved = moved / moved.norm(dim=-1, keepdim=True).clamp_min(self.eps)
+            target = torch.lerp(r, target_r, self.radial_weight) * moved
+        return {
+            "loss": (z - target).square().mean(),
+            "radial_loss": (target_r - r).square().mean() / d,
+            "angular_loss": gaps.square().mean() * d,
+            "mean_norm": r.mean(),
+            "std_norm": r.std(),
+        }
+
 
 class SIGRegLoss(nn.Module):
     """LeJEPA Epps-Pulley sliced isotropic Gaussian regularizer (Balestriero & LeCun, 2025)."""
 
     knots: Tensor
 
-    def __init__(self, *, num_slices: int = 256, num_knots: int = 17, t_max: float = 3.0) -> None:
+    def __init__(self, *, num_slices: int = 256, num_knots: int = 17, t_max: float = 5.0) -> None:
         super().__init__()
         self.num_slices = int(num_slices)
         self.register_buffer("knots", torch.linspace(-t_max, t_max, num_knots))
@@ -152,7 +191,10 @@ class SIGRegLoss(nn.Module):
             emp_sin = torch.sin(phase).mean(dim=1)  # (K, S)
             target_cf = torch.exp(-0.5 * self.knots.to(u.device).square()).unsqueeze(-1)
             weight = torch.exp(-0.5 * self.knots.to(u.device).square()).unsqueeze(-1)
-            loss = torch.mean(weight * ((emp_cos - target_cf).square() + emp_sin.square()))
+            # LeJEPA Algorithm 1. Averaging over knots omits the batch size and
+            # changes the scale by orders of magnitude for the 512/1024 batches.
+            err = weight * ((emp_cos - target_cf).square() + emp_sin.square())
+            loss = u.shape[0] * torch.trapezoid(err, self.knots.float(), dim=0).mean()
             return {"loss": loss}
 
 

@@ -7,11 +7,11 @@ surface masks across:
   log-w MAE), masked completion IV RMSE %, and static no-arbitrage audit (Calendar & Butterfly %);
 - Task 2: Cross-modal underlying liquidity stress forecasting (RV spike RMSE/R^2, spread
   widening RMSE/R^2, top-10% tail stress AUROC, plus per-horizon RV/spread RMSE) stratified by
-  Negative-GEX vs Positive-GEX regimes;
+  Negative-GEX vs Nonnegative-GEX regimes;
 - Task 3: Simulator-free real-price TRUE Delta-Vega hedging of a short 7d 10%-OTM put using
   spot + a 30d ATM call over 12-hour episodes with both underlying and option spread costs;
 - Task 4: Representation stress-norm Spearman rho + paired 10,000-rep C++20 moving-block
-  bootstrap CIs (block_len=15 covering > max horizon) and Holm-Bonferroni corrected p-values.
+  bootstrap CIs (block_len in observations) and Holm-Bonferroni corrected p-values.
 """
 
 from __future__ import annotations
@@ -142,7 +142,7 @@ class BenchmarkMetrics:
     masked_ctx_iv_rmse_pct: float
     cal_arb_pct: float
     bfly_arb_pct: float
-    # Task 2: Cross-Modal Liquidity Stress (Overall + Negative-GEX vs Positive-GEX Split)
+    # Task 2: Cross-Modal Liquidity Stress (Overall + Negative-GEX vs Nonnegative-GEX Split)
     rv_rmse: float
     rv_r2: float
     spread_rmse: float
@@ -156,7 +156,7 @@ class BenchmarkMetrics:
     pos_gex_spread_rmse: float
     pos_gex_tail_auroc: float
     pos_gex_count: int
-    # Task 3: Simulator-Free Real-Price True Delta-Vega OTM Hedging
+    # Task 3: Simulator-Free Real-Price Simulated Delta-Vega OTM Hedging
     hedge_pnl_rmse: float
     hedge_cvar_95: float
     hedge_spread_cost: float
@@ -167,6 +167,7 @@ class BenchmarkMetrics:
     spread_rmse_by_horizon: dict[str, float]
     # Task 4: Latent Representation Stress Geometry
     stress_norm_rho: float | None = None
+    innovation_rank: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -196,6 +197,10 @@ class PairwiseBootstrapReport:
     p_raw: float
     p_holm: float
     backend: str
+    observations: int = 0
+    block_length: int = 0
+    fold_sizes: tuple[int, ...] = ()
+    replicates: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -394,7 +399,7 @@ def _evaluate_real_price_hedging(
     step_stride: int = 12,
     max_paths: int = 128,
 ) -> tuple[float, float, float, int, np.ndarray]:
-    """Evaluate TRUE causal Delta-Vega hedging of a short 7d 10%-OTM put over 12h episodes."""
+    """Simulate a short put hedge using grid IV proxies and reconstructed prices."""
     ep_origins, actual_stride = _select_hedge_episode_origins(
         batcher, episode_len=episode_len, step_stride=step_stride, max_paths=max_paths
     )
@@ -423,8 +428,9 @@ def _evaluate_real_price_hedging(
     bars_per_year = max(float(batcher.bars_per_year), 1.0)
     dt_step_years = float(actual_stride) / bars_per_year
 
-    sample_ret_std = float(batcher.micro[:, -1, 0].float().std().item())
-    is_variance_normalized = sample_ret_std > 0.05
+    # v3 real ETL normalizes cumulative log returns by bar RV. Do not select
+    # a return convention using future test observations.
+    is_variance_normalized = batcher.bar_timestamps_ms is not None
 
     spot_paths = torch.full((n_paths, episode_len), 100.0, dtype=torch.float32)
     tgt_real_iv = torch.zeros((n_paths, episode_len), dtype=torch.float32)
@@ -588,6 +594,7 @@ def evaluate_model_on_batcher(
         stress_true_list: list[np.ndarray] = []
         gex_sign_list: list[np.ndarray] = []
         z_norm_list: list[np.ndarray] = []
+        innovations: list[Tensor] = []
 
         for start in range(0, n_win, batch_size):
             chunk_orig = origins[start : start + batch_size]
@@ -617,6 +624,7 @@ def evaluate_model_on_batcher(
                 per_w_h = (
                     (h_sq.sum(dim=(1, 2)) / h_cnt.sum(dim=(1, 2)).clamp_min(1.0)).cpu().numpy()
                 )
+                per_w_h[h_cnt.sum(dim=(1, 2)).cpu().numpy() == 0] = np.nan
                 win_iv_sq_h_lists[lbl].append(per_w_h.astype(np.float64))
 
             abs_log_w = (torch.log(w_fut_hat) - torch.log(w_fut_true.clamp_min(1e-7))).abs() * obs_f
@@ -624,6 +632,7 @@ def evaluate_model_on_batcher(
 
             per_win_cnt = obs_f.sum(dim=(1, 2, 3)).clamp_min(1.0)
             per_win_iv_sq = ((sq_iv * obs_f).sum(dim=(1, 2, 3)) / per_win_cnt).cpu().numpy()
+            per_win_iv_sq[obs_f.sum(dim=(1, 2, 3)).cpu().numpy() == 0] = np.nan
             win_iv_sq_list.append(per_win_iv_sq.astype(np.float64))
 
             # Task 1b: Masked current surface completion (hidden observed cells only)
@@ -662,7 +671,18 @@ def evaluate_model_on_batcher(
             if "z_ctx" in out:
                 z_norm_list.append(out["z_ctx"].detach().float().norm(dim=-1).cpu().numpy())
 
-        # Task 3: True Delta-Vega hedging on 7d 10%-OTM puts over 12h episodes
+            # Diagnostic only, computed after causal prediction on the same
+            # checkpoint, origins and masks as rho. No target enters inference.
+            if isinstance(model, NAVLAWJEPA):
+                with torch.autocast(
+                    device_type=device.type, dtype=torch.bfloat16, enabled=use_bf16
+                ):
+                    target = model.encode_targets(
+                        batch["future_surface"][:, -1:], batch["future_micro"][:, -1:]
+                    )
+                innovations.append((target[:, 0].float() - out["z_ctx"].float()).detach().cpu())
+
+        # Simulated hedging at the feasible rebalancing stride.
         hedge_rmse, hedge_cvar, hedge_cost, hedge_n, hedge_sq_arr = _evaluate_real_price_hedging(
             model,
             test_batcher,
@@ -727,6 +747,15 @@ def evaluate_model_on_batcher(
         stress_mag = np.abs(rv_t).mean(axis=1) + np.abs(spd_t).mean(axis=1)
         stress_rho = spearman_rank_corr(z_norms, stress_mag)
 
+    innovation_rank = None
+    if innovations:
+        delta = torch.cat(innovations).double()
+        sv = torch.linalg.svdvals(delta - delta.mean(0))
+        prob = sv / sv.sum().clamp_min(1e-12)
+        innovation_rank = (
+            float(torch.exp(-torch.special.xlogy(prob, prob).sum())) if sv.sum() > 0 else 0.0
+        )
+
     metrics = BenchmarkMetrics(
         name=name,
         family=family,
@@ -758,6 +787,7 @@ def evaluate_model_on_batcher(
         rv_rmse_by_horizon=rv_by_h,
         spread_rmse_by_horizon=spd_by_h,
         stress_norm_rho=stress_rho,
+        innovation_rank=innovation_rank,
     )
 
     return EvaluationBundle(
@@ -792,8 +822,12 @@ def compare_against_primary(
     """Run paired C++20 moving-block bootstrap + Holm-Bonferroni correction vs primary model.
 
     Positive ``mean_diff`` means comparator has HIGHER error than primary (i.e. primary wins).
-    Default ``block_len=15`` spans >6 hours on strided test windows (> 5h max forecast horizon).
+    Tests condition on fitted checkpoints. IV compares per-window MSE on
+    windows with observations. Block lengths count sampled windows or paths,
+    not elapsed time. Keep at least two blocks in every fold.
     """
+    if min(block_len, n_folds, n_replicates) < 1:
+        raise ValueError("Bootstrap counts must be positive")
     metric_arrays: list[tuple[str, Any]] = [
         ("iv_sq_err", lambda b: b.window_iv_sq_err),
         ("liq_sq_err", lambda b: b.window_liq_sq_err),
@@ -807,7 +841,15 @@ def compare_against_primary(
     reports: list[PairwiseBootstrapReport] = []
     for m_idx, (metric_name, getter) in enumerate(metric_arrays):
         p_arr = getter(primary)
-        if p_arr.size < 4:
+        if not metric_name.startswith("iv_sq_err") and not np.isfinite(p_arr).all():
+            raise ValueError(f"Nonfinite primary errors for {metric_name}")
+        observed = np.isfinite(p_arr)
+        # Hedge episodes are different sampling units from forecast origins.
+        # A tiny hedge panel cannot identify sampling uncertainty at this block length.
+        block = min(15, block_len) if metric_name == "hedge_sq_pnl" else block_len
+        if metric_name == "hedge_sq_pnl" and observed.sum() < 2 * block:
+            continue
+        if observed.sum() < 4:
             continue
         raw_results: list[tuple[str, Any]] = []
         raw_p_map: dict[str, float] = {}
@@ -815,15 +857,15 @@ def compare_against_primary(
             if comp.metrics.name == primary.metrics.name:
                 continue
             c_arr = getter(comp)
-            if c_arr.size != p_arr.size:
-                continue
-            diffs = c_arr - p_arr
-            eff_folds = min(n_folds, max(1, diffs.size // 4))
+            if c_arr.shape != p_arr.shape or not np.array_equal(np.isfinite(c_arr), observed):
+                raise ValueError(f"Unpaired errors for {metric_name}: {comp.metrics.name}")
+            diffs = c_arr[observed] - p_arr[observed]
+            eff_folds = min(n_folds, max(1, diffs.size // (2 * block)))
             folds = _split_fold_sizes(diffs.size, n_folds=eff_folds)
             res = moving_block_bootstrap_fast(
                 diffs,
                 folds,
-                block_len=min(block_len, max(1, min(folds))),
+                block_len=min(block, min(folds) // 2),
                 n_replicates=n_replicates,
                 seed=seed + 101 * m_idx + 17 * c_idx,
             )
@@ -843,6 +885,10 @@ def compare_against_primary(
                     p_raw=res.p_two_sided,
                     p_holm=holm_map[comp_name],
                     backend=res.backend,
+                    observations=int(observed.sum()),
+                    block_length=min(block, min(folds) // 2),
+                    fold_sizes=folds,
+                    replicates=n_replicates,
                 )
             )
     return reports
@@ -875,6 +921,8 @@ def aggregate_multiseed_bundles(bundles: Sequence[EvaluationBundle]) -> list[dic
         "tail_stress_auroc",
         "hedge_pnl_rmse",
         "hedge_cvar_95",
+        "innovation_rank",
+        "stress_norm_rho",
     )
     for stem, items in groups.items():
         if len(items) < 2:
@@ -885,6 +933,8 @@ def aggregate_multiseed_bundles(bundles: Sequence[EvaluationBundle]) -> list[dic
             "members": [x.name for x in items],
         }
         for mf in metric_fields:
+            if any(getattr(x, mf) is None for x in items):
+                continue
             vals = np.asarray([float(getattr(x, mf)) for x in items], dtype=np.float64)
             row[f"{mf}_mean"] = float(vals.mean())
             row[f"{mf}_std"] = float(vals.std(ddof=1)) if vals.size > 1 else 0.0
@@ -902,9 +952,7 @@ def format_benchmark_markdown(
     lines: list[str] = []
     lines.append("# NAVL-AW-JEPA Out-of-Sample Benchmark Tables")
     lines.append("")
-    lines.append(
-        "## Table 1: Implied Volatility Surface Forecasting, Arbitrage & True Delta-Vega Hedging"
-    )
+    lines.append("## Table 1: IV forecasts, grid violations and simulated Delta-Vega hedging")
     lines.append("")
     lines.append(
         "| Model | Family | Params | IV RMSE (%) | Log-w MAE | Masked IV RMSE (%) "
@@ -938,11 +986,11 @@ def format_benchmark_markdown(
             lines.append(f"| {m.name} | {iv_vals} | {rv_vals} |")
 
     lines.append("")
-    lines.append("## Table 2: Cross-Modal Liquidity Stress & Negative-GEX vs Positive-GEX Split")
+    lines.append("## Table 2: Cross-Modal Liquidity Stress & Negative-GEX vs Nonnegative-GEX Split")
     lines.append("")
     lines.append(
         "| Model | RV RMSE | RV R^2 | Spread RMSE | Spread R^2 | Tail AUROC "
-        "| Neg-GEX RV | Neg-GEX AUROC | Pos-GEX RV | Pos-GEX AUROC | Stress-Norm rho |"
+        "| Neg-GEX RV | Neg-GEX AUROC | Nonneg-GEX RV | Nonneg-GEX AUROC | Stress-Norm rho |"
     )
     lines.append("| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
     for b in bundles:
@@ -962,7 +1010,8 @@ def format_benchmark_markdown(
         )
         lines.append("")
         lines.append(
-            "Positive `Diff (Comp - Primary)` indicates the primary model achieves lower error."
+            "Tests condition on the named fitted checkpoints. Holm correction is per metric. "
+            "IV tests use equal weight per observed window. Positive differences favor the primary."
         )
         lines.append("")
         lines.append(
@@ -1088,16 +1137,14 @@ def format_benchmark_latex(
     lines.append("")
     lines.append("\\begin{table}[t]")
     lines.append("\\centering")
-    lines.append(
-        "\\caption{Cross-Modal Liquidity Stress Forecasting and Negative- vs. Positive-GEX Split.}"
-    )
+    lines.append("\\caption{Liquidity stress forecasts by GEX sign (negative vs. nonnegative).}")
     lines.append("\\label{tab:liquidity_gex}")
     lines.append("\\resizebox{\\textwidth}{!}{%")
     lines.append("\\begin{tabular}{lrrrrrrrr}")
     lines.append("\\toprule")
     lines.append(
         "Model & RV RMSE & RV $R^2$ & Spd RMSE & Tail AUROC & "
-        "Neg-GEX RV & Neg-GEX AUROC & Pos-GEX RV & Stress $\\rho$ \\\\"
+        "Neg-GEX RV & Neg-GEX AUROC & Nonneg-GEX RV & Stress $\\rho$ \\\\"
     )
     lines.append("\\midrule")
     for b in bundles:
@@ -1117,8 +1164,9 @@ def format_benchmark_latex(
         lines.append("\\begin{table}[t]")
         lines.append("\\centering")
         lines.append(
-            "\\caption{Paired Moving-Block Bootstrap (10,000 Replicates) "
-            "with Holm--Bonferroni Correction.}"
+            "\\caption{Paired moving-block bootstrap conditional on "
+            + _tex_escape(comparisons[0].primary_name)
+            + ". Holm correction within each metric.}"
         )
         lines.append("\\label{tab:bootstrap}")
         lines.append("\\begin{tabular}{lllrrr}")

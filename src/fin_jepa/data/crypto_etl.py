@@ -760,6 +760,8 @@ def _compile_from_accumulated(
     rows_price_usd: list[float] = []
     rows_is_call: list[int] = []
     rows_signed_flow: list[float] = []
+    contract_ids: list[int] = []
+    instrument_ids: dict[str, int] = {}
     missing_iv_indices: list[int] = []
 
     dealer_inv: dict[str, float] = {}
@@ -824,6 +826,7 @@ def _compile_from_accumulated(
         rows_price_usd.append(px_usd)
         rows_is_call.append(1 if parsed.is_call else 0)
         rows_signed_flow.append(dealer_inv[inst_key])
+        contract_ids.append(instrument_ids.setdefault(inst_key, len(instrument_ids)))
         if iv_val <= 0.0:
             missing_iv_indices.append(idx_pos)
 
@@ -843,12 +846,7 @@ def _compile_from_accumulated(
         iv_arr[m_idx] = solved
 
     # 3. Grid into (n_steps, 4, N_k, N_tau) surfaces + Dealer GEX via C++20/OpenMP
-    k_edges = np.linspace(grid.k_min, grid.k_max, grid.n_k + 1, dtype=np.float64)
-    tau_centers = grid.tau_tensor().numpy().astype(np.float64)
-    tau_edges = np.empty(grid.n_tau + 1, dtype=np.float64)
-    tau_edges[0] = 0.0
-    tau_edges[1:-1] = 0.5 * (tau_centers[:-1] + tau_centers[1:])
-    tau_edges[-1] = tau_centers[-1] * 1.5
+    k_edges, tau_edges, tau_centers = grid.binning()
 
     if rows_t:
         surfaces, obs_mask, bar_gex = bin_surface_and_gex_fast(
@@ -862,6 +860,8 @@ def _compile_from_accumulated(
             n_steps=n_steps,
             k_edges=k_edges,
             tau_edges=tau_edges,
+            tau_centers=tau_centers,
+            contract_ids=np.asarray(contract_ids),
             contract_multiplier=1.0,
         )
     else:

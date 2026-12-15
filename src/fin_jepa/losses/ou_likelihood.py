@@ -12,8 +12,9 @@ Key properties:
    to each expert's poles and weights (zero particle noise, zero k-NN curse of dimensionality);
 2. True multimodality / bimodality: experts remain distinct Gaussian mixture components
    (logsumexp over regime paths) rather than being moment-matched into one blurred Gaussian;
-3. Certified adaptedness upper bound via the bicausal Talagrand inequality:
-   minimizing KL(truth || model) bounds AW_2^2(truth, model);
+3. The learned state-dependent mixture is scored by likelihood. No transport
+   inequality for that mixture is assumed. The following diagnostics have
+   separate Gaussian assumptions.
 4. Exact closed-form Gaussian AW_2^2 (Gunasingam & Wong, arXiv:2404.06625) and exact
    noncentral chi-square stress-exceedance forecast law.
 """
@@ -189,7 +190,7 @@ class CoupledOUMixtureLoss(nn.Module):
                 active = gates > 0.0
                 safe_log_g = torch.log(gates.clamp_min(1e-12))
                 masked_logits = torch.where(
-                    active, safe_log_g + log_p_expert, torch.full_like(log_p_expert, -1e9)
+                    active, safe_log_g + log_p_expert, torch.full_like(log_p_expert, -torch.inf)
                 )
             else:
                 masked_logits = torch.log(gates.clamp_min(1e-12)) + log_p_expert
@@ -202,11 +203,14 @@ class CoupledOUMixtureLoss(nn.Module):
             mix_mean = torch.sum(gates.unsqueeze(-1).unsqueeze(-1) * mu, dim=1)
             mse_metric = (mix_mean - tgt).square().mean().detach()
 
-            # Effective marginal std implied by diagonal of cov_h * scale^2
+            # Total marginal variance includes dispersion of component means.
             marg_var = torch.diagonal(cov_h, dim1=-2, dim2=-1).unsqueeze(
                 -1
             ) * scale.square().unsqueeze(2)
-            mean_std = torch.sqrt(marg_var.clamp_min(1e-8)).mean().detach()
+            mix_var = (
+                gates[..., None, None] * (marg_var + (mu - mix_mean.unsqueeze(1)).square())
+            ).sum(dim=1)
+            mean_std = torch.sqrt(mix_var.clamp_min(1e-8)).mean().detach()
 
             return {
                 "loss": nll,

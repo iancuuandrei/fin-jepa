@@ -195,7 +195,7 @@ class NAVLAWJEPA(nn.Module):
         self.online_encoder = MultimodalEncoder(self.config)
         self.target_encoder: MultimodalEncoder | None = None
         if self.config.use_ema_target:
-            self.target_encoder = copy.deepcopy(self.online_encoder)
+            self.target_encoder = copy.deepcopy(self.online_encoder).eval()
             for param in self.target_encoder.parameters():
                 param.requires_grad_(False)
 
@@ -253,6 +253,8 @@ class NAVLAWJEPA(nn.Module):
     def _build_regularizer(name: str) -> nn.Module | None:
         if name == "polar_reg":
             return PolarRegLoss()
+        if name == "polar_naive":
+            return PolarRegLoss(naive=True)
         if name == "sig_reg":
             return SIGRegLoss()
         if name == "rdm_reg":
@@ -274,6 +276,13 @@ class NAVLAWJEPA(nn.Module):
             self.online_encoder.parameters(), self.target_encoder.parameters(), strict=True
         ):
             p_target.data.mul_(decay).add_(p_online.data, alpha=1.0 - decay)
+
+    def train(self, mode: bool = True) -> NAVLAWJEPA:
+        """Keep the momentum target deterministic when online dropout is enabled."""
+        super().train(mode)
+        if self.target_encoder is not None:
+            self.target_encoder.eval()
+        return self
 
     def encode_targets(self, future_surface: Tensor, future_micro: Tensor) -> Tensor:
         """Encode ``(B, H, ...)`` unmasked future target states without gradient leakage."""

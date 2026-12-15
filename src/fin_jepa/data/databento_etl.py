@@ -132,7 +132,10 @@ def build_us_rth_bar_grid(
     *,
     bar_minutes: int = 5,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Build strictly ascending UTC ns bar starts for US RTH (09:30-16:00 ET) over [start, end).
+    """Build US RTH bar starts over [start, end), with Aug-Nov 2024 closures.
+
+    Other ranges use regular weekday hours and the compiler drops empty
+    sessions. Supply the corresponding calendar before extending the study.
 
     Returns:
         bar_start_ns: ``int64[n_bars]`` UTC nanosecond bar open timestamps
@@ -144,7 +147,6 @@ def build_us_rth_bar_grid(
     if d1 <= d0:
         raise ValueError("end_date must be strictly after start_date.")
     bmin = max(int(bar_minutes), 1)
-    bars_per_session = 390 // bmin
     bar_ns = bmin * 60 * 1_000_000_000
 
     starts: list[int] = []
@@ -152,7 +154,12 @@ def build_us_rth_bar_grid(
     opens: list[int] = []
     cur = d0
     while cur < d1:
-        if cur.weekday() < 5:
+        # XNAS equity sessions in the study period (Aug-Nov 2024).
+        # After-hours ITCH prints exist even on the Thanksgiving half-day.
+        # https://nasdaqtrader.com/TraderNews.aspx?id=ETA2024-77
+        if cur.weekday() < 5 and cur not in {date(2024, 9, 2), date(2024, 11, 28)}:
+            session_minutes = 210 if cur == date(2024, 11, 29) else 390
+            bars_per_session = session_minutes // bmin
             offset_h = _us_eastern_utc_offset_hours(cur)
             # 09:30 local ET -> UTC = 09:30 - offset_h (13:30 UTC in EDT, 14:30 UTC in EST)
             open_utc = datetime(cur.year, cur.month, cur.day, 9 - offset_h, 30, 0, tzinfo=UTC)
@@ -224,6 +231,40 @@ def _extract_ts_ns(chunk: np.ndarray, *, prefer_recv: bool = True) -> np.ndarray
         alt = np.asarray(chunk[second], dtype=np.int64)
         ts = np.where(ts > 0, ts, alt)
     return ts
+
+
+def _complete_opra_bars(
+    chunks: Iterator[np.ndarray], starts: np.ndarray, bar_ns: int
+) -> Iterator[np.ndarray]:
+    """Retain the trailing active bar until the next DBN chunk or EOF.
+
+    The native reducer must see all valid marks for a contract together. A late
+    row for an already emitted bar is an input ordering error, never a new mark.
+    """
+    pending: list[np.ndarray] = []
+    tail = -1
+    for chunk in chunks:
+        ts = _extract_ts_ns(chunk)
+        bars = np.searchsorted(starts, ts, side="right") - 1
+        active = (bars >= 0) & (ts < starts[bars] + bar_ns)
+        if not active.any():
+            continue
+        chunk, bars = chunk[active], bars[active]
+        if np.min(bars) < tail:
+            raise ValueError("OPRA chunks out of bar order, sort by receive time before compiling")
+        previous_tail = tail
+        tail = int(np.max(bars))
+        last = bars == tail
+        if not last.all():
+            pending.append(chunk[~last])
+            yield np.concatenate(pending) if len(pending) > 1 else pending[0]
+            pending = []
+        elif pending and previous_tail < tail:
+            yield np.concatenate(pending) if len(pending) > 1 else pending[0]
+            pending = []
+        pending.append(chunk[last])
+    if pending:
+        yield np.concatenate(pending) if len(pending) > 1 else pending[0]
 
 
 def _extract_px_f64(chunk: np.ndarray, field: str) -> np.ndarray:
@@ -532,7 +573,7 @@ def compile_databento_stores_streaming(
     open_interest_code: int = 9,
     allow_empty: bool = True,
 ) -> MemmapManifest | None:
-    """Zero-OOM C++20 streaming compiler from DBNStore objects -> RTH ``navl-memmap-v2`` shard."""
+    """Zero-OOM C++20 streaming compiler from DBNStore objects -> RTH ``navl-memmap-v3`` shard."""
     surf_grid = grid or SurfaceGrid()
     sym_u = asset_id.strip().upper()
     bmin = max(int(bar_minutes), 1)
@@ -701,12 +742,7 @@ def compile_databento_stores_streaming(
     )
 
     # 5. Stream OPRA cbbo-1m chunks through C++20 OpenMP BS-IV + 2D surface + GEX accumulator
-    k_edges = np.linspace(surf_grid.k_min, surf_grid.k_max, surf_grid.n_k + 1, dtype=np.float64)
-    tau_centers = surf_grid.tau_tensor().numpy().astype(np.float64)
-    tau_edges = np.empty(surf_grid.n_tau + 1, dtype=np.float64)
-    tau_edges[0] = 0.0
-    tau_edges[1:-1] = 0.5 * (tau_centers[:-1] + tau_centers[1:])
-    tau_edges[-1] = tau_centers[-1] * 1.5
+    k_edges, tau_edges, tau_centers = surf_grid.binning()
 
     cells_total = n_steps * surf_grid.n_k * surf_grid.n_tau
     acc_sum_w = np.zeros(cells_total, dtype=np.float64)
@@ -717,7 +753,8 @@ def compile_databento_stores_streaming(
     acc_bar_gex = np.zeros(n_steps, dtype=np.float64)
 
     if opra_cbbo_store is not None and spot_ts_ns.size > 0 and definitions.latest_by_iid:
-        for chunk in _iter_dbn_ndarray_chunks(opra_cbbo_store, chunk_size=chunk_size):
+        chunks = _iter_dbn_ndarray_chunks(opra_cbbo_store, chunk_size=chunk_size)
+        for chunk in _complete_opra_bars(chunks, bar_start_active, bar_ns):
             names = chunk.dtype.names or ()
             if "instrument_id" not in names or "bid_px_00" not in names or "ask_px_00" not in names:
                 continue
@@ -770,6 +807,8 @@ def compile_databento_stores_streaming(
                 spot_mid=spot_mid,
                 k_edges=k_edges,
                 tau_edges=tau_edges,
+                tau_centers=tau_centers,
+                contract_ids=iids_o[row_keep],
                 contract_multiplier=100.0,
                 acc_sum_w=acc_sum_w,
                 acc_sum_spd=acc_sum_spd,
@@ -1205,21 +1244,16 @@ def compile_opra_frames_to_memmap(
             )
         )
 
-    k_edges = np.linspace(surf_grid.k_min, surf_grid.k_max, surf_grid.n_k + 1, dtype=np.float64)
-    tau_centers = surf_grid.tau_tensor().numpy().astype(np.float64)
-    tau_edges = np.empty(surf_grid.n_tau + 1, dtype=np.float64)
-    tau_edges[0] = 0.0
-    tau_edges[1:-1] = 0.5 * (tau_centers[:-1] + tau_centers[1:])
-    tau_edges[-1] = tau_centers[-1] * 1.5
+    k_edges, tau_edges, tau_centers = surf_grid.binning()
 
     if not opra_df.empty:
         odf = opra_df.copy()
-        o_ts = pd.to_numeric(odf["timestamp_ns"], errors="coerce").to_numpy(dtype=np.float64)
+        o_ts = pd.to_numeric(odf["timestamp_ns"], errors="coerce").to_numpy()
         o_bid = pd.to_numeric(odf["bid"], errors="coerce").to_numpy(dtype=np.float64)
         o_ask = pd.to_numeric(odf["ask"], errors="coerce").to_numpy(dtype=np.float64)
         o_spot = pd.to_numeric(odf["spot"], errors="coerce").to_numpy(dtype=np.float64)
         o_strike = pd.to_numeric(odf["strike"], errors="coerce").to_numpy(dtype=np.float64)
-        time_idx_f = np.floor((o_ts - start_ns) / bar_ns)
+        time_idx_f = (o_ts - start_ns) // bar_ns
         valid_o = (
             np.isfinite(time_idx_f)
             & (time_idx_f >= 0)
@@ -1270,6 +1304,9 @@ def compile_opra_frames_to_memmap(
             n_steps=n_steps,
             k_edges=k_edges,
             tau_edges=tau_edges,
+            tau_centers=tau_centers,
+            contract_ids=pd.factorize(odf["symbol"])[0],
+            timestamps=odf["timestamp_ns"].to_numpy(dtype=np.int64),
             contract_multiplier=100.0,
         )
     else:

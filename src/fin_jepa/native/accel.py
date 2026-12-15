@@ -53,6 +53,10 @@ def _load_native_lib() -> ctypes.CDLL | None:
     except OSError:
         return None
 
+    # Never call the old ctypes ABI with new arguments, or silently use v2 labels.
+    if not hasattr(lib, "bin_surface_and_gex_batch_v3"):
+        return None
+
     c_dbl_p = ctypes.POINTER(ctypes.c_double)
     c_flt_p = ctypes.POINTER(ctypes.c_float)
     c_i32_p = ctypes.POINTER(ctypes.c_int32)
@@ -73,7 +77,7 @@ def _load_native_lib() -> ctypes.CDLL | None:
     ]
     lib.bs_implied_vol_batch.restype = None
 
-    lib.bin_surface_and_gex_batch.argtypes = [
+    lib.bin_surface_and_gex_batch_v3.argtypes = [
         c_i32_p,
         c_dbl_p,
         c_dbl_p,
@@ -86,13 +90,14 @@ def _load_native_lib() -> ctypes.CDLL | None:
         ctypes.c_int32,
         c_dbl_p,
         c_dbl_p,
+        c_dbl_p,
         ctypes.c_int32,
         ctypes.c_int32,
         c_flt_p,
         c_flt_p,
         c_flt_p,
     ]
-    lib.bin_surface_and_gex_batch.restype = None
+    lib.bin_surface_and_gex_batch_v3.restype = None
 
     lib.scattering_logsig_batch.argtypes = [
         c_flt_p,
@@ -142,8 +147,8 @@ def _load_native_lib() -> ctypes.CDLL | None:
         ]
         lib.aggregate_bbo_subbars_chunk.restype = None
 
-    if hasattr(lib, "accumulate_opra_chunk_batch"):
-        lib.accumulate_opra_chunk_batch.argtypes = [
+    if hasattr(lib, "accumulate_opra_chunk_batch_v3"):
+        lib.accumulate_opra_chunk_batch_v3.argtypes = [
             c_i64_p,
             c_dbl_p,
             c_dbl_p,
@@ -160,6 +165,8 @@ def _load_native_lib() -> ctypes.CDLL | None:
             ctypes.c_int64,
             c_dbl_p,
             c_dbl_p,
+            c_dbl_p,
+            c_i64_p,
             ctypes.c_int32,
             ctypes.c_int32,
             ctypes.c_double,
@@ -170,7 +177,7 @@ def _load_native_lib() -> ctypes.CDLL | None:
             c_i32_p,
             c_dbl_p,
         ]
-        lib.accumulate_opra_chunk_batch.restype = None
+        lib.accumulate_opra_chunk_batch_v3.restype = None
 
     if hasattr(lib, "finalize_surface_accum_batch"):
         lib.finalize_surface_accum_batch.argtypes = [
@@ -298,6 +305,62 @@ def bs_implied_vol_fast(
     return out
 
 
+def _nominal_tenors(edges: np.ndarray, centers: np.ndarray | None) -> np.ndarray:
+    """Use actual grid nodes, never edge midpoints on an irregular grid."""
+    if (
+        edges.ndim != 1
+        or len(edges) < 2
+        or not np.isfinite(edges).all()
+        or (np.diff(edges) <= 0).any()
+    ):
+        raise ValueError("tau_edges must be finite and strictly increasing")
+    if centers is None:
+        # Legacy callers with a uniform grid or the default SurfaceGrid.
+        from fin_jepa.surface.no_arbitrage import DEFAULT_TAU_DAYS
+
+        default = np.array(DEFAULT_TAU_DAYS) / 365.0
+        if len(edges) == len(default) + 1 and np.allclose(
+            edges, np.r_[0.0, (default[:-1] + default[1:]) / 2, 1.5 * default[-1]]
+        ):
+            centers = default
+        elif np.allclose(np.diff(edges), edges[1] - edges[0]):
+            centers = (edges[:-1] + edges[1:]) / 2
+        else:
+            raise ValueError("Pass tau_centers explicitly for a custom nonuniform grid")
+    tc = np.ascontiguousarray(centers, dtype=np.float64)
+    if (
+        tc.shape != (len(edges) - 1,)
+        or not (np.isfinite(tc) & (tc > 0) & (tc >= edges[:-1]) & (tc < edges[1:])).all()
+    ):
+        raise ValueError("Each tau_centers node must be positive and within its own bin")
+    return tc
+
+
+def _snapshot_inventory(
+    bars: np.ndarray,
+    contracts: np.ndarray,
+    times: np.ndarray,
+    valid: np.ndarray,
+    inventory: np.ndarray,
+) -> np.ndarray:
+    """Mark each contract's closing inventory at its last valid quote within that bar."""
+    if contracts.shape != bars.shape or times.shape != bars.shape:
+        raise ValueError("Expected one contract ID and timestamp per option row")
+    order = np.lexsort((times, contracts, bars))
+    # A trade with an unsolvable IV still changes inventory. Use its size but
+    # value the position at the most recent valid mark, never at a later bar.
+    changed = (np.diff(bars[order]) != 0) | (contracts[order][1:] != contracts[order][:-1])
+    out = np.zeros_like(inventory)
+    if not order.size:
+        return out
+    last = np.flatnonzero(np.r_[changed, True])
+    first = np.r_[0, last[:-1] + 1]
+    mark = np.maximum.accumulate(np.where(valid[order], np.arange(len(order)), -1))[last]
+    keep = mark >= first
+    out[order[mark[keep]]] = inventory[order[last[keep]]]
+    return out
+
+
 def bin_surface_and_gex_fast(
     time_idx: np.ndarray,
     spots: np.ndarray,
@@ -310,9 +373,17 @@ def bin_surface_and_gex_fast(
     n_steps: int,
     k_edges: np.ndarray,
     tau_edges: np.ndarray,
+    tau_centers: np.ndarray | None = None,
+    contract_ids: np.ndarray | None = None,
     contract_multiplier: float = 100.0,
+    timestamps: np.ndarray | None = None,
+    force_python: bool = False,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Grid raw option rows into (n_steps, 4, n_k, n_tau) variance surfaces + mask + Dealer GEX."""
+    """Grid all IV/spread samples. Supply contract_ids for repeated inventory marks.
+
+    Without IDs each row is assumed to represent a distinct position. With IDs
+    input order breaks timestamp ties and serves as time if timestamps are omitted.
+    """
     t_i32 = np.ascontiguousarray(time_idx, dtype=np.int32)
     s = np.ascontiguousarray(spots, dtype=np.float64)
     k = np.ascontiguousarray(strikes, dtype=np.float64)
@@ -322,6 +393,15 @@ def bin_surface_and_gex_fast(
     oi = np.ascontiguousarray(signed_oi, dtype=np.float64)
     ke = np.ascontiguousarray(k_edges, dtype=np.float64)
     te = np.ascontiguousarray(tau_edges, dtype=np.float64)
+    tc = _nominal_tenors(te, tau_centers)
+
+    if any(x.shape != (t_i32.size,) for x in (t_i32, s, k, tau, iv, spd, oi)):
+        raise ValueError("Expected matching one-dimensional option columns")
+    oi = np.where(np.isfinite(oi), oi, 0.0)
+    if contract_ids is not None:
+        times = np.arange(t_i32.size) if timestamps is None else np.asarray(timestamps)
+        valid = (s > 0) & (k > 0) & (tau > 0) & (iv > 0) & np.isfinite(iv)
+        oi = _snapshot_inventory(t_i32, np.asarray(contract_ids), times, valid, oi)
 
     n_k = len(ke) - 1
     n_tau = len(te) - 1
@@ -329,9 +409,9 @@ def bin_surface_and_gex_fast(
     out_mask = np.zeros((n_steps, n_k, n_tau), dtype=np.float32)
     out_gex = np.zeros((n_steps,), dtype=np.float32)
 
-    lib = _load_native_lib()
+    lib = None if force_python else _load_native_lib()
     if lib is not None:
-        lib.bin_surface_and_gex_batch(
+        lib.bin_surface_and_gex_batch_v3(
             t_i32.ctypes.data_as(ctypes.POINTER(ctypes.c_int32)),
             s.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
             k.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
@@ -344,6 +424,7 @@ def bin_surface_and_gex_fast(
             int(n_steps),
             ke.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
             te.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            tc.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
             int(n_k),
             int(n_tau),
             out_surf.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
@@ -370,7 +451,7 @@ def bin_surface_and_gex_fast(
         ki = int(np.searchsorted(ke, np.log(kr / sr), side="right")) - 1
         tj = int(np.searchsorted(te, taur, side="right")) - 1
         if 0 <= ki < n_k and 0 <= tj < n_tau:
-            out_surf[ti_step, 0, ki, tj] += float(ivr * ivr * taur)
+            out_surf[ti_step, 0, ki, tj] += float(ivr * ivr * tc[tj])
             out_surf[ti_step, 1, ki, tj] += max(float(spd[r]), 0.0)
             out_surf[ti_step, 2, ki, tj] += float(row_gex)
             out_surf[ti_step, 3, ki, tj] += abs(float(oi[r]))
@@ -432,6 +513,10 @@ def moving_block_bootstrap_fast(
 ) -> BootstrapResult:
     """Fold-stratified moving-block bootstrap matching sparse-fin-jepa's statistical contract."""
     d = np.ascontiguousarray(diffs, dtype=np.float64)
+    if not fold_sizes or min(fold_sizes) < 1 or block_len < 1 or n_replicates < 1:
+        raise ValueError("Require positive fold sizes, block length and replicate count")
+    if d.ndim != 1 or not np.isfinite(d).all():
+        raise ValueError("Bootstrap differences must form a finite vector")
     offsets = np.zeros(len(fold_sizes) + 1, dtype=np.int32)
     offsets[1:] = np.cumsum(fold_sizes, dtype=np.int32)
     if int(offsets[-1]) != d.size:
@@ -614,6 +699,8 @@ def accumulate_opra_chunk_fast(
     spot_mid: np.ndarray,
     k_edges: np.ndarray,
     tau_edges: np.ndarray,
+    tau_centers: np.ndarray | None = None,
+    contract_ids: np.ndarray | None = None,
     contract_multiplier: float,
     acc_sum_w: np.ndarray,
     acc_sum_spd: np.ndarray,
@@ -623,7 +710,11 @@ def accumulate_opra_chunk_fast(
     acc_bar_gex: np.ndarray,
     force_python: bool = False,
 ) -> None:
-    """Stream one OPRA cbbo-1m chunk -> as-of spot + BS IV + 2D surface & GEX accumulators."""
+    """Accumulate a chunk of complete OPRA bars, using one valid mark per contract.
+
+    The DBN reader joins partial bars across chunk boundaries before this call.
+    Without instrument IDs, identity is (expiry, strike, call/put) for one underlying.
+    """
     ts = np.ascontiguousarray(ts_ns, dtype=np.int64)
     bp = np.ascontiguousarray(bid_px, dtype=np.float64)
     ap = np.ascontiguousarray(ask_px, dtype=np.float64)
@@ -636,6 +727,7 @@ def accumulate_opra_chunk_fast(
     sp_m = np.ascontiguousarray(spot_mid, dtype=np.float64)
     ke = np.ascontiguousarray(k_edges, dtype=np.float64)
     te = np.ascontiguousarray(tau_edges, dtype=np.float64)
+    tc = _nominal_tenors(te, tau_centers)
     n_rows = int(ts.size)
     n_bars = int(bstarts.size)
     n_spot = int(sp_ts.size)
@@ -644,9 +736,17 @@ def accumulate_opra_chunk_fast(
     if n_rows <= 0 or n_bars <= 0 or n_spot <= 0:
         return
 
+    if any(x.shape != (n_rows,) for x in (ts, bp, ap, ks, ex, ic, oi)):
+        raise ValueError("Expected matching one-dimensional OPRA columns")
+    if contract_ids is None:
+        _, contract_ids = np.unique(np.rec.fromarrays([ex, ks, ic]), return_inverse=True)
+    ids = np.ascontiguousarray(contract_ids, dtype=np.int64)
+    if ids.shape != ts.shape:
+        raise ValueError("Expected one OPRA contract ID per quote")
+
     lib = None if force_python else _load_native_lib()
-    if lib is not None and hasattr(lib, "accumulate_opra_chunk_batch"):
-        lib.accumulate_opra_chunk_batch(
+    if lib is not None and hasattr(lib, "accumulate_opra_chunk_batch_v3"):
+        lib.accumulate_opra_chunk_batch_v3(
             ts.ctypes.data_as(ctypes.POINTER(ctypes.c_int64)),
             bp.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
             ap.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
@@ -663,6 +763,8 @@ def accumulate_opra_chunk_fast(
             n_spot,
             ke.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
             te.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            tc.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            ids.ctypes.data_as(ctypes.POINTER(ctypes.c_int64)),
             n_k,
             n_tau,
             float(contract_multiplier),
@@ -707,10 +809,21 @@ def accumulate_opra_chunk_fast(
     sel_bp = bp[ok]
     sel_ap = ap[ok]
     sel_ic = ic[ok]
-    sel_oi = np.nan_to_num(oi[ok], nan=0.0)
-    iv_m = bs_implied_vol_fast(0.5 * (sel_bp + sel_ap), sel_s, sel_k, sel_t, sel_ic, rate=0.0)
-    iv_b = bs_implied_vol_fast(sel_bp, sel_s, sel_k, sel_t, sel_ic, rate=0.0)
-    iv_a = bs_implied_vol_fast(sel_ap, sel_s, sel_k, sel_t, sel_ic, rate=0.0)
+    sel_oi = np.where(np.isfinite(oi[ok]), oi[ok], 0.0)
+    iv_m = bs_implied_vol_fast(
+        0.5 * (sel_bp + sel_ap), sel_s, sel_k, sel_t, sel_ic, rate=0.0, force_python=True
+    )
+    iv_b = bs_implied_vol_fast(sel_bp, sel_s, sel_k, sel_t, sel_ic, rate=0.0, force_python=True)
+    iv_a = bs_implied_vol_fast(sel_ap, sel_s, sel_k, sel_t, sel_ic, rate=0.0, force_python=True)
+    valid_mark = (iv_m >= 0.005) & (iv_m <= 5.0) & (sel_s > 0)
+    # OI is a pre-open snapshot. Invalid quotes never replace a valid mark.
+    sel_oi[valid_mark] = _snapshot_inventory(
+        sel_b[valid_mark],
+        ids[ok][valid_mark],
+        ts[ok][valid_mark],
+        np.ones(valid_mark.sum(), dtype=bool),
+        sel_oi[valid_mark],
+    )
     cells = n_k * n_tau
     for r in range(sel_b.size):
         ivr = float(iv_m[r])
@@ -732,7 +845,7 @@ def accumulate_opra_chunk_fast(
         ti = int(np.searchsorted(te, tr, side="right")) - 1
         if 0 <= ki < n_k and 0 <= ti < n_tau:
             c = bi * cells + ki * n_tau + ti
-            acc_sum_w[c] += ivr * ivr * tr
+            acc_sum_w[c] += ivr * ivr * tc[ti]
             acc_sum_spd[c] += spd_r
             acc_sum_gex[c] += gex_r
             acc_sum_abs_oi[c] += abs(float(sel_oi[r]))

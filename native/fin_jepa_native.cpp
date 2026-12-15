@@ -6,11 +6,11 @@
 //
 // Exports (C ABI):
 //   1. bs_implied_vol_batch       — Halley + Brent safeguarded BS IV solver (1e-9 accuracy)
-//   2. bin_surface_and_gex_batch  — Raw option quotes -> (T, 4, N_k, N_tau) grid + Dealer GEX
+//   2. bin_surface_and_gex_batch_v3  — Raw option quotes -> (T, 4, N_k, N_tau) grid + Dealer GEX
 //   3. scattering_logsig_batch    — Multi-scale Haar scattering + Depth-2 Log-Signature (Levy areas)
 //   4. moving_block_bootstrap     — Fold-stratified 10,000-rep paired moving-block bootstrap CI & p-value
 //   5. aggregate_bbo_subbars_chunk — Streaming ITCH bbo-1s/mbp-1 -> RTH sub-bars + Cont-Kukanov OFI
-//   6. accumulate_opra_chunk_batch — Streaming OPRA cbbo-1m -> as-of spot + BS IV + 2D surface/GEX
+//   6. accumulate_opra_chunk_batch_v3 — Streaming OPRA cbbo-1m -> as-of spot + BS IV + 2D surface/GEX
 //   7. finalize_surface_accum_batch — Convert streaming accumulators -> float32 (T, 4, N_k, N_tau)
 //   8. causal_subbar_ffill & causal_ema_stats — Strictly causal forward-fill & EMA normalizers
 
@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <unordered_map>
 #include <vector>
 
 #ifdef _OPENMP
@@ -176,7 +177,7 @@ FIN_EXPORT void bs_implied_vol_batch(
 //            out_mask    [n_steps, n_k, n_tau]    (1.0 where >=1 quote observed, else 0.0)
 //            out_gex     [n_steps]                (total dollar GEX per 1% spot move)
 // -----------------------------------------------------------------------------
-FIN_EXPORT void bin_surface_and_gex_batch(
+FIN_EXPORT void bin_surface_and_gex_batch_v3(
     const int32_t* time_idx,
     const double* spots,
     const double* strikes,
@@ -189,6 +190,7 @@ FIN_EXPORT void bin_surface_and_gex_batch(
     int32_t n_steps,
     const double* k_edges,    // length n_k + 1
     const double* tau_edges,  // length n_tau + 1
+    const double* tau_centers,  // nominal grid maturities, length n_tau
     int32_t n_k,
     int32_t n_tau,
     float* out_surface,
@@ -259,7 +261,7 @@ FIN_EXPORT void bin_surface_and_gex_batch(
                 continue;
             }
             const size_t c_idx = static_cast<size_t>(ki * n_tau + ti);
-            sum_w[c_idx] += iv * iv * tau;
+            sum_w[c_idx] += iv * iv * tau_centers[ti];
             sum_spd[c_idx] += std::max(ba_iv_spreads[r], 0.0);
             sum_gex[c_idx] += row_gex;
             sum_abs_oi[c_idx] += std::abs(signed_oi[r]);
@@ -613,7 +615,7 @@ FIN_EXPORT void aggregate_bbo_subbars_chunk(
 // 6. Streaming OPRA cbbo-1m Chunk -> As-Of Spot Join + BS IV + 2D Surface & GEX
 //    Lock-free OpenMP across bar buckets; accumulates in-place across chunks.
 // -----------------------------------------------------------------------------
-FIN_EXPORT void accumulate_opra_chunk_batch(
+FIN_EXPORT void accumulate_opra_chunk_batch_v3(
     const int64_t* ts_ns,
     const double* bid_px,
     const double* ask_px,
@@ -630,6 +632,8 @@ FIN_EXPORT void accumulate_opra_chunk_batch(
     int64_t n_spot,
     const double* k_edges,
     const double* tau_edges,
+    const double* tau_centers,
+    const int64_t* contract_ids,
     int32_t n_k,
     int32_t n_tau,
     double contract_multiplier,
@@ -705,7 +709,10 @@ FIN_EXPORT void accumulate_opra_chunk_batch(
             continue;
         }
         const int64_t base_cell = static_cast<int64_t>(t) * cells_per_step;
-        double bar_gex_add = 0.0;
+        // The caller supplies complete bars. IV/spread use every valid quote,
+        // but each contract contributes a single last valid exposure mark.
+        struct Mark { int64_t ts; int64_t cell; double gex; double abs_oi; };
+        std::unordered_map<int64_t, Mark> marks;
 
         for (int64_t idx = begin; idx < end; ++idx) {
             const int64_t r = order[static_cast<size_t>(idx)];
@@ -747,25 +754,32 @@ FIN_EXPORT void accumulate_opra_chunk_batch(
             const double oi_r = std::isfinite(signed_oi[r]) ? signed_oi[r] : 0.0;
             const double gam = bs_gamma(s, k, tau, iv_mid, 0.0);
             const double row_gex = oi_r * gam * contract_multiplier * s * s * 0.01;
-            bar_gex_add += row_gex;
 
             const double log_m = std::log(k / s);
             const double* k_it = std::upper_bound(k_edges, k_edges + n_k + 1, log_m);
             const int32_t ki = static_cast<int32_t>(k_it - k_edges) - 1;
             const double* tau_it = std::upper_bound(tau_edges, tau_edges + n_tau + 1, tau);
             const int32_t ti = static_cast<int32_t>(tau_it - tau_edges) - 1;
-            if (ki < 0 || ki >= n_k || ti < 0 || ti >= n_tau) {
-                continue;
+            int64_t cell = -1;
+            if (ki >= 0 && ki < n_k && ti >= 0 && ti < n_tau) {
+                cell = base_cell + static_cast<int64_t>(ki) * n_tau + ti;
+                acc_sum_w[cell] += iv_mid * iv_mid * tau_centers[ti];
+                acc_sum_spd[cell] += ba_iv_spd;
+                acc_cnt[cell] += 1;
             }
-
-            const int64_t cell = base_cell + static_cast<int64_t>(ki) * n_tau + ti;
-            acc_sum_w[cell] += iv_mid * iv_mid * tau;
-            acc_sum_spd[cell] += ba_iv_spd;
-            acc_sum_gex[cell] += row_gex;
-            acc_sum_abs_oi[cell] += std::abs(oi_r);
-            acc_cnt[cell] += 1;
+            const auto key = contract_ids[r];
+            auto it = marks.find(key);
+            if (it == marks.end() || ts >= it->second.ts) {
+                marks[key] = {ts, cell, row_gex, std::abs(oi_r)};
+            }
         }
-        acc_bar_gex[t] += bar_gex_add;
+        for (const auto& [key, mark] : marks) {
+            acc_bar_gex[t] += mark.gex;
+            if (mark.cell >= 0) {
+                acc_sum_gex[mark.cell] += mark.gex;
+                acc_sum_abs_oi[mark.cell] += mark.abs_oi;
+            }
+        }
     }
 }
 

@@ -29,6 +29,7 @@ from dataclasses import fields
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import torch
 import yaml
 from torch import nn
@@ -56,7 +57,7 @@ from fin_jepa.models.baselines import (
     UnconstrainedMLPJEPA,
 )
 from fin_jepa.models.navl_aw_jepa import NAVLAWJEPA, ModelConfig
-from fin_jepa.runtime.checkpointing import CheckpointDigestMismatchError
+from fin_jepa.runtime.checkpointing import CHECKPOINT_SCHEMA, CheckpointDigestMismatchError
 from fin_jepa.runtime.resilient_io import atomic_write_json, sha256_file
 from fin_jepa.surface.no_arbitrage import SurfaceGrid
 
@@ -192,6 +193,8 @@ def _construct_model_from_checkpoint(
             )
 
     payload: dict[str, Any] = torch.load(ckpt_path, map_location=device, weights_only=False)
+    if payload.get("schema_version") != CHECKPOINT_SCHEMA:
+        raise ValueError("Legacy checkpoint. Retrain on corrected shards before evaluation.")
     raw_cfg: dict[str, Any] = dict(payload.get("config") or {})
     baseline_kind = raw_cfg.get("baseline_kind")
 
@@ -323,6 +326,14 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
         prefer_final=bool(args.prefer_final),
         only_subdirs=args.only_subdirs,
     )
+    if args.strict_paper:
+        if eval_split_name != "test" or not args.only_subdirs or not args.primary_name:
+            raise ValueError("Paper evaluation requires test origins, job IDs and a named primary")
+        suffix = ".resume.pt" if args.prefer_final else ".best.pt"
+        if any(not path.name.endswith(suffix) for _, path in ckpts):
+            raise ValueError(f"Checkpoint selection fallback detected, expected {suffix}")
+        if not ckpts or not all(path.with_suffix(".receipt.json").is_file() for _, path in ckpts):
+            raise ValueError("Paper checkpoints and SHA-256 receipts are required")
     for label, ckpt_path in ckpts:
         try:
             model, family, _ = _construct_model_from_checkpoint(ckpt_path, device=device)
@@ -410,9 +421,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
                 "baseline_tabular",
                 LightGBMTabularBaseline(n_horizons=len(horizons), grid=grid)
                 .to(device)
-                .fit_from_batcher(
-                    train_batcher, num_samples=gbdt_fit_samples, seed=int(args.seed)
-                ),
+                .fit_from_batcher(train_batcher, num_samples=gbdt_fit_samples, seed=int(args.seed)),
             ),
         ]
         for c_name, c_fam, c_mod in classical_specs:
@@ -457,6 +466,16 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
 
+    if args.only_subdirs:
+        evaluated = [b.metrics.name.partition("/")[0] for b in bundles]
+        missing = [name for name in args.only_subdirs if evaluated.count(name) != 1]
+        if missing:
+            raise RuntimeError(f"Expected exactly one usable checkpoint for each job: {missing}")
+    if ckpts and not any(
+        b.metrics.family in {"navl_aw_jepa", "ablation", "baseline_dl"} for b in bundles
+    ):
+        raise RuntimeError("No compatible neural checkpoints. Retrain on corrected data.")
+
     if not bundles:
         raise RuntimeError("No models evaluated. Provide --checkpoints-dir or classical baselines.")
 
@@ -466,6 +485,8 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
             if args.primary_name in b.metrics.name:
                 primary_bundle = b
                 break
+        if primary_bundle is None:
+            raise ValueError(f"Requested primary checkpoint was not evaluated: {args.primary_name}")
     if primary_bundle is None:
         for b in bundles:
             if b.metrics.family == "navl_aw_jepa":
@@ -482,6 +503,15 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
         n_folds=int(args.bootstrap_folds),
         seed=int(args.seed),
     )
+
+    if args.strict_paper:
+        if skipped_checkpoints or len(bundles) != len(args.only_subdirs) + 5:
+            raise RuntimeError("Incomplete paper evaluation")
+        for b in bundles:
+            m = b.metrics
+            json.dumps(m.to_dict(), allow_nan=False)
+            if not m.hedge_paths or not np.isfinite(b.window_iv_sq_err).any():
+                raise RuntimeError(f"No valid hedge paths or observed IV targets for {m.name}")
 
     out_dir = Path(args.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -503,8 +533,16 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
         "trading_bars_per_day": int(eval_batcher.trading_bars_per_day),
         "shard_count": len(shard_dirs),
         "primary_name": primary_bundle.metrics.name,
+        "bootstrap_scope": "paired observations conditional on the named fitted checkpoints",
+        "checkpoint_schema": CHECKPOINT_SCHEMA,
+        "checkpoint_selection": "prefer_final" if args.prefer_final else "prefer_best",
         "bootstrap_reps": int(args.bootstrap_reps),
         "block_len": int(args.block_len),
+        "hedge_inference": (
+            "conditional"
+            if any(c.metric == "hedge_sq_pnl" for c in comparisons)
+            else "descriptive only (too few episodes or no paired comparator)"
+        ),
         "skipped_checkpoints": skipped_checkpoints,
         "models": [b.metrics.to_dict() for b in bundles],
         "multiseed_summary": multiseed_summary,
@@ -562,6 +600,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--bootstrap-folds", type=int, default=4)
     parser.add_argument("--block-len", type=int, default=15)
     parser.add_argument("--synthetic-steps", type=int, default=1024)
+    parser.add_argument("--strict-paper", action="store_true")
     parser.add_argument("--eval-seed", type=int, default=202607)
     parser.add_argument("--seed", type=int, default=13)
     parser.add_argument(

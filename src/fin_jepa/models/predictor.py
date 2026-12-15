@@ -139,7 +139,7 @@ class LaplaceLiftMoEPredictor(nn.Module):
 
     def forward(self, z_t: Tensor, horizons: Tensor) -> dict[str, Tensor]:
         logits = self.router(z_t)  # (B, E)
-        probs = F.softmax(logits, dim=-1)
+        probs = F.softmax(logits.float(), dim=-1)
 
         # Top-K sparse regime routing with renormalized mixture weights
         top_vals, top_idx = torch.topk(probs, k=self.top_k, dim=-1)
@@ -147,7 +147,7 @@ class LaplaceLiftMoEPredictor(nn.Module):
         gates = sparse_probs / sparse_probs.sum(dim=-1, keepdim=True).clamp_min(1e-8)
 
         # Switch-Transformer load-balancing auxiliary loss preventing expert collapse
-        expert_frac = (sparse_probs > 0).float().mean(dim=0)
+        expert_frac = (sparse_probs > 0).float().mean(dim=0) / self.top_k
         mean_prob = probs.mean(dim=0)
         balance_loss = float(self.n_experts) * torch.sum(expert_frac * mean_prob)
 

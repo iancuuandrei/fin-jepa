@@ -147,15 +147,9 @@ def _latent_diagnostics(
     # Spearman rank correlation between ||z_ctx||_2 and realized future liquidity stress
     norms = zc.norm(dim=-1)
     stress = fut_liq.detach().float().abs().mean(dim=(1, 2))
-    if norms.numel() >= 4:
-        r_n = torch.argsort(torch.argsort(norms)).float()
-        r_s = torch.argsort(torch.argsort(stress)).float()
-        rn_c = r_n - r_n.mean()
-        rs_c = r_s - r_s.mean()
-        denom = float((rn_c.norm() * rs_c.norm()).item())
-        stress_rho = float((rn_c @ rs_c).item() / denom) if denom > 1e-12 else 0.0
-    else:
-        stress_rho = 0.0
+    from fin_jepa.eval.benchmark import spearman_rank_corr
+
+    stress_rho = spearman_rank_corr(norms.cpu().numpy(), stress.cpu().numpy())
 
     return {
         "persist_ratio": persist_ratio,
@@ -764,7 +758,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--regularizer",
         default="polar_reg",
-        choices=["polar_reg", "sig_reg", "rdm_reg", "none"],
+        choices=["polar_reg", "polar_naive", "sig_reg", "rdm_reg", "none"],
     )
     parser.add_argument(
         "--transition-loss",

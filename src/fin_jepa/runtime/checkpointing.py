@@ -17,6 +17,8 @@ import torch
 
 from fin_jepa.runtime.resilient_io import atomic_write_json, sha256_file
 
+CHECKPOINT_SCHEMA = "navl-resume-v2"
+
 
 class CheckpointDigestMismatchError(ValueError):
     """Raised when a checkpoint file fails SHA-256 verification against its sidecar receipt."""
@@ -103,7 +105,7 @@ def save_atomic_checkpoint(
     dest.parent.mkdir(parents=True, exist_ok=True)
     cfg_hash = config_sha256(cfg)
     payload: dict[str, Any] = {
-        "schema_version": "navl-resume-v1",
+        "schema_version": CHECKPOINT_SCHEMA,
         "config": (
             dataclasses.asdict(cfg)
             if dataclasses.is_dataclass(cfg) and not isinstance(cfg, type)
@@ -180,6 +182,10 @@ def load_verified_checkpoint(
             )
 
     payload: dict[str, Any] = torch.load(dest, map_location=device, weights_only=False)
+    if payload.get("schema_version") != CHECKPOINT_SCHEMA:
+        raise ConfigMismatchError(
+            "Legacy checkpoint. Retrain on corrected shards in a new directory."
+        )
     expected_hash = config_sha256(expected_cfg)
     if payload.get("config_sha256") != expected_hash:
         raise ConfigMismatchError(

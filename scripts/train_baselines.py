@@ -704,7 +704,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--regularizer",
         default="polar_reg",
-        choices=["polar_reg", "sig_reg", "rdm_reg", "none"],
+        choices=["polar_reg", "polar_naive", "sig_reg", "rdm_reg", "none"],
     )
     parser.add_argument(
         "--transition-loss",
