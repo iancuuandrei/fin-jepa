@@ -16,6 +16,7 @@ import math
 import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
+from torch.utils.checkpoint import checkpoint
 
 from fin_jepa.kernels.triton_ops import fused_real_diagonal_ssm_scan
 
@@ -168,6 +169,9 @@ class SurfaceWNOEncoder(nn.Module):
     """
 
     coords: Tensor
+    # One 1024-window context contains 8192 independent 16x12 surfaces. Bound
+    # the spatial activations before temporal fusion and full-batch losses.
+    max_frames_per_chunk = 1024
 
     def __init__(
         self,
@@ -204,13 +208,53 @@ class SurfaceWNOEncoder(nn.Module):
     def forward(self, surface: Tensor, mask: Tensor | None = None) -> Tensor:
         b, t, c, hk, wt = surface.shape
         x = surface.reshape(b * t, c, hk, wt)
-        if mask is None:
-            vis = torch.ones((b * t, 1, hk, wt), device=x.device, dtype=x.dtype)
+        vis = None if mask is None else mask.reshape(b * t, 1, hk, wt)
+        out: Tensor
+        if b * t > self.max_frames_per_chunk:
+            out = self._encode_chunks(x, vis)
         else:
-            vis = mask.reshape(b * t, 1, hk, wt).to(x.dtype)
+            out = self._encode_frames(x, vis)
+        return out.reshape(b, t, self.d_model)
+
+    @torch.compiler.disable
+    def _encode_chunks(self, x: Tensor, vis: Tensor | None) -> Tensor:
+        # Keep checkpoint replay outside Dynamo, including the eager FFT. Do
+        # not reuse autocast weights across independently replayed graphs.
+        device = x.device.type
+        parts: list[Tensor] = []
+        with torch.autocast(
+            device_type=device,
+            enabled=torch.is_autocast_enabled(device),
+            dtype=torch.get_autocast_dtype(device),
+            cache_enabled=False,
+        ):
+            for start in range(0, x.size(0), self.max_frames_per_chunk):
+                sl = slice(start, start + self.max_frames_per_chunk)
+                mask = None if vis is None else vis[sl]
+                if torch.is_grad_enabled():
+                    # Preserve dropout on replay, even when inputs have no gradients.
+                    parts.append(
+                        checkpoint(
+                            self._encode_frames,
+                            x[sl],
+                            mask,
+                            use_reentrant=False,
+                            preserve_rng_state=True,
+                        )
+                    )
+                else:
+                    parts.append(self._encode_frames(x[sl], mask))
+        return torch.cat(parts, dim=0)
+
+    def _encode_frames(self, x: Tensor, mask: Tensor | None) -> Tensor:
+        n, _, hk, wt = x.shape
+        if mask is None:
+            vis = torch.ones((n, 1, hk, wt), device=x.device, dtype=x.dtype)
+        else:
+            vis = mask.to(x.dtype)
             x = x * vis + self.mask_token.to(x.dtype) * (1.0 - vis)
 
-        coords = self.coords.to(device=x.device, dtype=x.dtype).expand(b * t, -1, -1, -1)
+        coords = self.coords.to(device=x.device, dtype=x.dtype).expand(n, -1, -1, -1)
         h = self.lift(torch.cat((x, vis, coords), dim=1))
         for layer in self.layers:
             h = layer(h)
@@ -221,7 +265,7 @@ class SurfaceWNOEncoder(nn.Module):
         pooled_attn = torch.bmm(attn_weights, h.flatten(2).transpose(1, 2)).squeeze(1)
         pooled_mean = h.mean(dim=(-2, -1))
         out: Tensor = self.out_proj(torch.cat((pooled_attn, pooled_mean), dim=-1))
-        return out.reshape(b, t, self.d_model)
+        return out
 
 
 class WaveletScatteringLogSig(nn.Module):

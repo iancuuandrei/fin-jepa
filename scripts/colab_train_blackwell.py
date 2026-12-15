@@ -328,6 +328,8 @@ def run_preflight(args: argparse.Namespace) -> dict[str, Any]:
     _, device, use_bf16, _, model, splits, shard_dirs = _build_batchers_and_model(args)
     train_b = splits["train"]
     test_bs = min(int(args.batch_size), max(8, train_b.valid_origins))
+    if device.type == "cuda":
+        torch.cuda.reset_peak_memory_stats(device)
     probe_model: torch.nn.Module = model
     compiled_ok = False
     if device.type == "cuda" and not args.no_compile and hasattr(torch, "compile"):
@@ -364,6 +366,14 @@ def run_preflight(args: argparse.Namespace) -> dict[str, Any]:
     )
     report = {
         "event": "preflight_passed",
+        "regularizer": args.regularizer,
+        "batch_size": test_bs,
+        "surface_chunk_frames": model.online_encoder.surface_encoder.max_frames_per_chunk,
+        "peak_allocated_gib": (
+            round(torch.cuda.max_memory_allocated(device) / 1024**3, 2)
+            if device.type == "cuda"
+            else None
+        ),
         "device": str(device),
         "gpu_name": torch.cuda.get_device_name(0) if device.type == "cuda" else "cpu",
         "vram_free_gb": vram_free_gb,
