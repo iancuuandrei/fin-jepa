@@ -473,8 +473,9 @@ def test_stability_queue_and_notebooks_valid() -> None:
     q_ms = yaml.safe_load(
         (ROOT / "configs" / "v3_stability_crypto_multiseed_8m.yaml").read_text("utf-8")
     )
-    assert len(q_ms["jobs"]) == 20
-    assert {j["seed"] for j in q_ms["jobs"]} == {29, 47}
+    assert len(q_ms["jobs"]) == 17
+    assert {j["seed"] for j in q_ms["jobs"]} == {13, 29, 47}
+    assert any(j["id"] == "v3_stab_sigreg_gratio030_seed13" for j in q_ms["jobs"])
 
     for nb_name in (
         "04_equity_liquidity_from_archive.ipynb",
