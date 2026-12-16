@@ -36,6 +36,7 @@ import train_baselines  # noqa: E402
 
 from fin_jepa.data.databento_etl import build_us_rth_bar_grid  # noqa: E402
 from fin_jepa.data.memmap_store import MemmapVolLiquidityStore  # noqa: E402
+from fin_jepa.models.encoders import SURFACE_PLANS  # noqa: E402
 from fin_jepa.runtime.resilient_io import PauseSignalGuard, ResumableLedger, atomic_write_json  # noqa: E402
 
 
@@ -124,7 +125,10 @@ def run_supervisor(
     prefer_final: bool = True,
     bootstrap_reps: int = 10_000,
     max_eval_windows: int = 2048,
+    surface_plan: str = "reference",
 ) -> dict[str, Any]:
+    if surface_plan not in SURFACE_PLANS:
+        raise ValueError(f"Unknown surface plan: {surface_plan}")
     queue_cfg = yaml.safe_load(Path(queue_path).read_text(encoding="utf-8"))
     base_config = str(queue_cfg.get("base_config", "configs/navl_aw_jepa_8m.yaml"))
     jobs: list[dict[str, Any]] = list(queue_cfg.get("jobs", []))
@@ -144,6 +148,7 @@ def run_supervisor(
     signature = {
         "schema": "fin-jepa-sweep-v3",
         "source_sha256": _source_digest(),
+        "surface_plan": surface_plan,
         "queue": queue_cfg,
         "config": yaml.safe_load(Path(base_config).read_text(encoding="utf-8")),
         "splits": [val_fraction, test_fraction, purge_bars, eval_every],
@@ -194,6 +199,8 @@ def run_supervisor(
             cli_args += [
                 "--config",
                 base_config,
+                "--surface-plan",
+                surface_plan,
                 "--preset",
                 str(job.get("preset", "base_8m")),
                 "--regularizer",
@@ -211,7 +218,7 @@ def run_supervisor(
                 "--output-dir",
                 str(root / "checkpoints" / job_id),
                 "--checkpoint-every",
-                str(int(job.get("checkpoint_every", 100))),
+                str(int(job.get("checkpoint_every", 500))),
                 "--checkpoint-minutes",
                 str(float(job.get("checkpoint_minutes", 5.0))),
                 "--log-every",
@@ -291,6 +298,8 @@ def run_supervisor(
             eval_args = [
                 "--config",
                 base_config,
+                "--surface-plan",
+                surface_plan,
                 "--checkpoints-dir",
                 str(root / "checkpoints"),
                 "--only-subdirs",
@@ -373,6 +382,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--max-eval-windows", type=int, default=2048)
     parser.add_argument("--cpu", action="store_true")
     parser.add_argument("--no-compile", action="store_true")
+    parser.add_argument("--surface-plan", choices=list(SURFACE_PLANS), default="reference")
     args = parser.parse_args(argv)
     report = run_supervisor(
         queue_path=args.queue,
@@ -386,6 +396,7 @@ def main(argv: list[str] | None = None) -> None:
         max_minutes=args.max_minutes,
         cpu=bool(args.cpu),
         no_compile=bool(args.no_compile),
+        surface_plan=args.surface_plan,
         auto_benchmark=bool(args.auto_benchmark),
         benchmark_output_dir=args.benchmark_output_dir,
         prefer_final=bool(args.prefer_final),

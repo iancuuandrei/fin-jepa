@@ -272,10 +272,13 @@ class NAVLAWJEPA(nn.Module):
         if step is not None and warmup_steps > 0 and step < warmup_steps:
             frac = float(step) / float(warmup_steps)
             decay = 0.90 + (decay - 0.90) * frac
-        for p_online, p_target in zip(
-            self.online_encoder.parameters(), self.target_encoder.parameters(), strict=True
-        ):
-            p_target.data.mul_(decay).add_(p_online.data, alpha=1.0 - decay)
+        online_params = [p.data for p in self.online_encoder.parameters()]
+        target_params = [p.data for p in self.target_encoder.parameters()]
+        if len(online_params) != len(target_params):
+            raise RuntimeError("Online and target encoder parameter counts diverged.")
+        if target_params:
+            torch._foreach_mul_(target_params, decay)
+            torch._foreach_add_(target_params, online_params, alpha=1.0 - decay)
 
     def train(self, mode: bool = True) -> NAVLAWJEPA:
         """Keep the momentum target deterministic when online dropout is enabled."""

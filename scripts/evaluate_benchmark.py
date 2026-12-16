@@ -56,6 +56,7 @@ from fin_jepa.models.baselines import (
     TransformerBaselineConfig,
     UnconstrainedMLPJEPA,
 )
+from fin_jepa.models.encoders import SURFACE_PLANS, configure_surfaces
 from fin_jepa.models.navl_aw_jepa import NAVLAWJEPA, ModelConfig
 from fin_jepa.runtime.checkpointing import CHECKPOINT_SCHEMA, CheckpointDigestMismatchError
 from fin_jepa.runtime.resilient_io import atomic_write_json, sha256_file
@@ -247,6 +248,11 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     device = torch.device("cuda" if torch.cuda.is_available() and not args.cpu else "cpu")
     use_bf16 = device.type == "cuda" and torch.cuda.is_bf16_supported()
     resident_dtype = torch.bfloat16 if use_bf16 else torch.float32
+    if device.type == "cuda":
+        torch.set_float32_matmul_precision("high")
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.backends.cudnn.allow_tf32 = True
+        torch.backends.cudnn.benchmark = True
 
     ctx_steps = int(raw_cfg["model"]["context_steps"])
     horizons = tuple(int(h) for h in raw_cfg["model"]["horizons"])
@@ -337,6 +343,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     for label, ckpt_path in ckpts:
         try:
             model, family, _ = _construct_model_from_checkpoint(ckpt_path, device=device)
+            configure_surfaces(model, args.surface_plan)
         except Exception as exc:
             warn_row = {
                 "event": "checkpoint_skipped",
@@ -611,6 +618,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--skip-classical-baselines", action="store_true")
     parser.add_argument("--output-dir", default="runs/paper_benchmark")
     parser.add_argument("--cpu", action="store_true")
+    parser.add_argument("--surface-plan", choices=list(SURFACE_PLANS), default="reference")
     return parser
 
 

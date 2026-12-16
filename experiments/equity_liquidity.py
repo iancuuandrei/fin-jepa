@@ -285,11 +285,21 @@ def fit(
 ) -> dict[str, Any]:
     train = splits["train"]
     device = train.device
+    cuda = device.type == "cuda"
+    use_bf16 = cuda and torch.cuda.is_bf16_supported()
+    if cuda:
+        torch.set_float32_matmul_precision("high")
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.backends.cudnn.allow_tf32 = True
+        torch.backends.cudnn.benchmark = True
     torch.manual_seed(seed)
     gen = torch.Generator(device=device).manual_seed(seed + 77)
     model = make_model(preset, reg).to(device)
     optimizer = torch.optim.AdamW(
-        (p for p in model.parameters() if p.requires_grad), lr=3e-4, weight_decay=0.01
+        (p for p in model.parameters() if p.requires_grad),
+        lr=3e-4,
+        weight_decay=0.01,
+        fused=cuda,
     )
     config = dict(run_id=run_id, seed=seed, model=asdict(model.config))
     folder.mkdir(parents=True, exist_ok=True)
@@ -313,6 +323,12 @@ def fit(
         start, minimum = state["next_step"], state["best_loss"]
         if not best.exists():
             raise ValueError("Missing validation-selected checkpoint")
+    run_model: torch.nn.Module = model
+    if cuda and hasattr(torch, "compile"):
+        try:
+            run_model = torch.compile(model)  # type: ignore[assignment]
+        except Exception:
+            run_model = model
     since = time.monotonic()
     warmup = max(1, steps // 10)
     for step in range(start, steps):
@@ -326,11 +342,13 @@ def fit(
         optimizer.param_groups[0]["lr"] = 3e-4 * factor
         idx = torch.randint(train.valid_origins, (bs,), device=device, generator=gen)
         optimizer.zero_grad(set_to_none=True)
-        loss = model(**_batch(train, train.valid_origin_indices[idx]))["loss"]
-        if not torch.isfinite(loss):
-            raise FloatingPointError(f"Nonfinite loss at step {step}")
+        with torch.autocast(device_type=device.type, dtype=torch.bfloat16, enabled=use_bf16):
+            loss = run_model(**_batch(train, train.valid_origin_indices[idx]))["loss"]
         loss.backward()
-        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=True)
+        grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        loss_v, grad_v = torch.stack((loss.detach().float(), grad_norm.detach().float())).tolist()
+        if not (math.isfinite(loss_v) and math.isfinite(grad_v)):
+            raise FloatingPointError(f"Nonfinite loss or gradient at step {step}")
         optimizer.step()
         model.update_ema(step=step)
         if (step + 1) % 100 == 0 or step + 1 == steps:

@@ -149,7 +149,25 @@ python paper/generate_figures.py
 
 - **01 Crypto ETL (`BTC + ETH`, Free CPU, USD 0.00):** [`notebooks/01_colab_free_cpu_data_etl.ipynb`](notebooks/01_colab_free_cpu_data_etl.ipynb) — [Open in Colab](https://colab.research.google.com/github/iancuuandrei/fin-jepa/blob/main/notebooks/01_colab_free_cpu_data_etl.ipynb)
 - **03 U.S. Equities ETL (`SPY + QQQ`, Budget-Gated Databento OPRA + ITCH):** [`notebooks/03_databento_us_equities_etl.ipynb`](notebooks/03_databento_us_equities_etl.ipynb) — [Open in Colab](https://colab.research.google.com/github/iancuuandrei/fin-jepa/blob/main/notebooks/03_databento_us_equities_etl.ipynb)
-- **02 GPU Training Supervisor & 16-Model Paper Benchmark:** [`notebooks/02_colab_blackwell_gpu_train.ipynb`](notebooks/02_colab_blackwell_gpu_train.ipynb) — [Open in Colab](https://colab.research.google.com/github/iancuuandrei/fin-jepa/blob/main/notebooks/02_colab_blackwell_gpu_train.ipynb)
+- **02 GPU Training and Evaluation** — [Open in Colab](https://colab.research.google.com/github/iancuuandrei/fin-jepa/blob/main/notebooks/02_colab_blackwell_gpu_train.ipynb)
+
+In notebook 02, run cells 1–3 with existing v3 shards. Cell 3 benchmarks candidate
+surface-encoder execution plans (including unchunked zero-recompute full-VRAM
+Blackwell plans `full_fft`, `full_fft_nhwc`, `full_dft`, and `full_dft_autotune`
+on 80–96 GB GPUs such as the RTX PRO 6000) on copies of the initial model using
+the configured batch and a separate training sampler. Each trial discards warmup
+steps and times five complete updates with persistent NVMe TorchInductor caching.
+The report in `surface_timing.json` includes individual times, peak allocated
+memory and feature differences. Check `median_step_s` and `speedup_vs_reference`
+before starting cell 4. The time estimate covers one training run and excludes
+evaluation and Drive I/O.
+
+The tuner keeps 15% memory headroom and the original implementation if the
+measured gain is below 3%. The accelerated variants can change rounding and
+dropout draws. Cell 4 starts an isolated `_tuned` sweep and records the selected
+plan in `sweep.json` for all seeds, ablations and resumes. Existing v3 runs stay
+in their original directories. To resume, use the same code revision and market
+with `FRESH_START = False`.
 
 ---
 

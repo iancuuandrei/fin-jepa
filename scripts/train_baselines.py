@@ -33,6 +33,7 @@ from fin_jepa.models.baselines import (
     SupervisedTransformerBaseline,
     UnconstrainedMLPJEPA,
 )
+from fin_jepa.models.encoders import SURFACE_PLANS, configure_surfaces, surface_compile_mode
 from fin_jepa.models.navl_aw_jepa import MODEL_PRESETS, count_parameters
 from fin_jepa.native.accel import is_native_available
 from fin_jepa.runtime.checkpointing import load_verified_checkpoint, save_atomic_checkpoint
@@ -257,8 +258,10 @@ def _setup(
     resident_dtype = torch.bfloat16 if use_bf16 else torch.float32
 
     if device.type == "cuda":
+        torch.set_float32_matmul_precision("high")
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.backends.cudnn.allow_tf32 = True
+        torch.backends.cudnn.benchmark = True
 
     ctx_steps = int(raw_cfg["model"]["context_steps"])
     horizons = tuple(int(h) for h in raw_cfg["model"]["horizons"])
@@ -267,6 +270,7 @@ def _setup(
     model, cfg_dict, grid = _build_baseline_model(
         args, context_steps=ctx_steps, n_horizons=len(horizons), device=device
     )
+    configure_surfaces(model, args.surface_plan)
 
     shard_dirs = _resolve_shard_dirs(args.memmap_dir, args.memmap_dirs)
     if shard_dirs:
@@ -417,7 +421,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
     compiled_active = False
     if device.type == "cuda" and not args.no_compile and hasattr(torch, "compile"):
         try:
-            run_model = torch.compile(model)  # type: ignore[assignment]
+            run_model = torch.compile(model, mode=surface_compile_mode(args.surface_plan))  # type: ignore[assignment]
             compiled_active = True
         except Exception:
             run_model = model
@@ -434,6 +438,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                 "device": str(device),
                 "bf16": use_bf16,
                 "torch_compile": compiled_active,
+                "surface_plan": args.surface_plan,
                 "shard_count": len(shard_dirs),
                 "split_origins": {k: v.valid_origins for k, v in splits.items()},
                 "trainable_params": trainable_params,
@@ -513,17 +518,12 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                         context_har=batch.get("context_har"),
                     )
 
-            loss_val = float(out["loss"].detach().item())
-            if not math.isfinite(loss_val):
-                consecutive_nan += 1
-                if consecutive_nan >= args.max_consecutive_nan:
-                    final_status = "aborted_nan"
-                    break
-                continue
-
             out["loss"].backward()
-            grad_norm = float(torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip).item())
-            if not math.isfinite(grad_norm):
+            grad_norm_t = torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
+            loss_val, grad_norm = torch.stack(
+                (out["loss"].detach().float(), grad_norm_t.detach().float())
+            ).tolist()
+            if not (math.isfinite(loss_val) and math.isfinite(grad_norm)):
                 consecutive_nan += 1
                 optimizer.zero_grad(set_to_none=True)
                 if consecutive_nan >= args.max_consecutive_nan:
@@ -743,6 +743,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--preflight", action="store_true")
     parser.add_argument("--cpu", action="store_true")
     parser.add_argument("--no-compile", action="store_true")
+    parser.add_argument("--surface-plan", choices=list(SURFACE_PLANS), default="reference")
     return parser
 
 

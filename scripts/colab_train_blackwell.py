@@ -29,6 +29,7 @@ import yaml
 from fin_jepa.data.memmap_store import GPUResidentVolLiquidityBatcher
 from fin_jepa.data.synthetic import SyntheticVolLiquidityDataset
 from fin_jepa.kernels.triton_ops import is_triton_available
+from fin_jepa.models.encoders import SURFACE_PLANS, configure_surfaces, surface_compile_mode
 from fin_jepa.models.navl_aw_jepa import MODEL_PRESETS, NAVLAWJEPA, count_parameters
 from fin_jepa.native.accel import is_native_available
 from fin_jepa.runtime.checkpointing import load_verified_checkpoint, save_atomic_checkpoint
@@ -256,8 +257,10 @@ def _build_batchers_and_model(
     resident_dtype = torch.bfloat16 if use_bf16 else torch.float32
 
     if device.type == "cuda":
+        torch.set_float32_matmul_precision("high")
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.backends.cudnn.allow_tf32 = True
+        torch.backends.cudnn.benchmark = True
 
     base_cfg = MODEL_PRESETS[args.preset]
     cfg = dataclasses.replace(
@@ -273,6 +276,7 @@ def _build_batchers_and_model(
         use_surface_anchor=bool(args.use_surface_anchor),
     )
     model = NAVLAWJEPA(cfg).to(device)
+    configure_surfaces(model, args.surface_plan)
 
     ctx_steps = int(raw_cfg["model"]["context_steps"])
     horizons = tuple(int(h) for h in raw_cfg["model"]["horizons"])
@@ -333,7 +337,7 @@ def run_preflight(args: argparse.Namespace) -> dict[str, Any]:
     probe_model: torch.nn.Module = model
     compiled_ok = False
     if device.type == "cuda" and not args.no_compile and hasattr(torch, "compile"):
-        probe_model = torch.compile(model)  # type: ignore[assignment]
+        probe_model = torch.compile(model, mode=surface_compile_mode(args.surface_plan))  # type: ignore[assignment]
         compiled_ok = True
     batch = train_b.sample_batch(test_bs)
     with torch.autocast(device_type=device.type, dtype=torch.bfloat16, enabled=use_bf16):
@@ -366,6 +370,7 @@ def run_preflight(args: argparse.Namespace) -> dict[str, Any]:
     )
     report = {
         "event": "preflight_passed",
+        "surface_plan": args.surface_plan,
         "regularizer": args.regularizer,
         "batch_size": test_bs,
         "surface_chunk_frames": model.online_encoder.surface_encoder.max_frames_per_chunk,
@@ -461,7 +466,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
     compiled_active = False
     if device.type == "cuda" and not args.no_compile and hasattr(torch, "compile"):
         try:
-            run_model = torch.compile(model)  # type: ignore[assignment]
+            run_model = torch.compile(model, mode=surface_compile_mode(args.surface_plan))  # type: ignore[assignment]
             compiled_active = True
         except Exception:
             run_model = model
@@ -469,6 +474,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
 
     start_banner = {
         "event": "start",
+        "surface_plan": args.surface_plan,
         "run_tag": run_tag,
         "resumed_from_step": start_step,
         "target_max_steps": args.max_steps,
@@ -558,26 +564,18 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                         context_har=batch.get("context_har"),
                     )
 
-            loss_val = float(out["loss"].detach().item())
-            if not math.isfinite(loss_val):
-                consecutive_nan += 1
-                _append_jsonl(
-                    metrics_path,
-                    {"step": step, "event": "nan_skipped", "consecutive_nan": consecutive_nan},
-                )
-                if consecutive_nan >= args.max_consecutive_nan:
-                    final_status = "aborted_nan"
-                    break
-                continue
-
             out["loss"].backward()
-            grad_norm = float(torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip).item())
-            if not math.isfinite(grad_norm):
+            grad_norm_t = torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
+            loss_val, grad_norm = torch.stack(
+                (out["loss"].detach().float(), grad_norm_t.detach().float())
+            ).tolist()
+            if not (math.isfinite(loss_val) and math.isfinite(grad_norm)):
                 consecutive_nan += 1
                 optimizer.zero_grad(set_to_none=True)
+                event_name = "nan_skipped" if not math.isfinite(loss_val) else "nan_grad_skipped"
                 _append_jsonl(
                     metrics_path,
-                    {"step": step, "event": "nan_grad_skipped", "consecutive_nan": consecutive_nan},
+                    {"step": step, "event": event_name, "consecutive_nan": consecutive_nan},
                 )
                 if consecutive_nan >= args.max_consecutive_nan:
                     final_status = "aborted_nan"
@@ -816,6 +814,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--preflight", action="store_true", help="Run 5s health check and exit.")
     parser.add_argument("--cpu", action="store_true")
     parser.add_argument("--no-compile", action="store_true")
+    parser.add_argument("--surface-plan", choices=list(SURFACE_PLANS), default="reference")
     return parser
 
 

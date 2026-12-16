@@ -12,6 +12,7 @@ Implements:
 from __future__ import annotations
 
 import math
+from functools import lru_cache
 
 import torch
 from torch import Tensor, nn
@@ -19,6 +20,47 @@ from torch.nn import functional as F
 from torch.utils.checkpoint import checkpoint
 
 from fin_jepa.kernels.triton_ops import fused_real_diagonal_ssm_scan
+
+# (frames per spatial pass, frames to retain without checkpointing,
+#  fold Haar in NHWC, use fixed-grid dense DFT).
+# Keep the reference implementation as a timed control and fallback.
+SURFACE_PLANS = {
+    "reference": (1024, 0, False, False),
+    "reuse_2048": (2048, 4096, False, False),
+    "fft_1024": (1024, 2048, True, False),
+    "dft_1024": (1024, 2048, True, True),
+    "dft_2048": (2048, 2048, True, True),
+    "dft_4096": (4096, 0, True, True),
+    # Unchunked, zero-recompute plans for high-VRAM GPUs (RTX PRO 6000 96 GB / H100 80 GB).
+    "full_fft": (8192, 8192, False, False),
+    "full_fft_nhwc": (8192, 8192, True, False),
+    "full_dft": (8192, 8192, True, True),
+    "full_dft_autotune": (8192, 8192, True, True),
+}
+
+
+def surface_compile_mode(plan: str) -> str:
+    """Return the torch.compile mode paired with a surface execution plan."""
+    if plan not in SURFACE_PLANS:
+        raise ValueError(f"Unknown surface plan: {plan}")
+    return "max-autotune-no-cudagraphs" if plan == "full_dft_autotune" else "default"
+
+
+@lru_cache(maxsize=16)
+def _fourier_bases(h: int, w: int, mk: int, mt: int) -> tuple[Tensor, Tensor]:
+    """Orthonormal analysis/synthesis for just the modes retained by the WNO."""
+    pixels = torch.eye(h * w, dtype=torch.float64, device="cpu").reshape(-1, h, w)
+    modes = torch.fft.rfft2(pixels, norm="ortho")
+    kept = torch.cat((modes[:, :mk, :mt], modes[:, -mk:, :mt]), dim=1)
+    # irfft mirrors interior columns. DC and the even-width Nyquist column
+    # occur only once. The two rows for each mode multiply its real/imag pair.
+    scale = torch.full((mt,), 2.0, device="cpu")
+    scale[0] = 1.0
+    if w % 2 == 0 and mt == w // 2 + 1:
+        scale[-1] = 1.0
+    analysis = torch.view_as_real(kept).flatten(1).T.contiguous().float()
+    synthesis = torch.view_as_real(kept * scale).flatten(1).float()
+    return analysis, synthesis
 
 
 def _spectral_fft_mix(
@@ -56,6 +98,9 @@ if hasattr(torch, "compiler") and hasattr(torch.compiler, "disable"):
 class SpectralConv2d(nn.Module):
     """Factorized 2D Fourier Neural Operator spectral convolution over (k, tau) modes."""
 
+    analysis: Tensor | None
+    synthesis: Tensor | None
+
     def __init__(
         self,
         channels: int,
@@ -69,6 +114,8 @@ class SpectralConv2d(nn.Module):
         self.rank = max(16, channels // rank_divisor)
         self.modes_k = modes_k
         self.modes_tau = modes_tau
+        self.register_buffer("analysis", None, persistent=False)
+        self.register_buffer("synthesis", None, persistent=False)
         self.down = nn.Conv2d(channels, self.rank, kernel_size=1)
         self.up = nn.Conv2d(self.rank, channels, kernel_size=1)
         scale = 1.0 / math.sqrt(self.rank * self.rank)
@@ -78,10 +125,32 @@ class SpectralConv2d(nn.Module):
         self.w_neg_re = nn.Parameter(scale * torch.randn(self.rank, self.rank, modes_k, modes_tau))
         self.w_neg_im = nn.Parameter(scale * torch.randn(self.rank, self.rank, modes_k, modes_tau))
 
+    def _mix_retained(self, x: Tensor, analysis: Tensor, synthesis: Tensor) -> Tensor:
+        # Replace many tiny full-grid FFTs and zero-filled spectra by two
+        # projections and a real block representation of the complex products.
+        n, c, h, w = x.shape
+        mk, mt = min(self.modes_k, h // 2), min(self.modes_tau, w // 2 + 1)
+        with torch.autocast(device_type=x.device.type, enabled=False):
+            re = torch.cat((self.w_pos_re[:, :, :mk, :mt], self.w_neg_re[:, :, :mk, :mt]), 2)
+            im = torch.cat((self.w_pos_im[:, :, :mk, :mt], self.w_neg_im[:, :, :mk, :mt]), 2)
+            rows = torch.cat((torch.cat((re, im), 1), torch.cat((-im, re), 1)), 0)
+            weights = rows.permute(2, 3, 0, 1).flatten(0, 1).float().contiguous()
+            # permute(0, 2, 3, 1) is zero-copy when x is channels_last (NHWC).
+            spatial = x.permute(0, 2, 3, 1).reshape(n, h * w, c).float()
+            modes = (analysis @ spatial).reshape(n, -1, 2 * c)
+            mixed = torch.bmm(modes.transpose(0, 1), weights)
+            pixels = synthesis @ mixed.transpose(0, 1).reshape(n, -1, c)
+            return pixels.reshape(n, h, w, c).permute(0, 3, 1, 2)
+
     def forward(self, x: Tensor) -> Tensor:
         """Apply 2D spectral convolution to ``(N, C, H, W)`` in FP32 for FFT stability."""
         orig_dtype = x.dtype
         xr = self.down(x)
+        if self.analysis is not None and self.synthesis is not None:
+            y: Tensor = self.up(
+                self._mix_retained(xr, self.analysis, self.synthesis).to(orig_dtype)
+            )
+            return y
         out = _spectral_fft_mix(
             xr,
             self.w_pos_re,
@@ -98,6 +167,8 @@ class SpectralConv2d(nn.Module):
 class HaarWaveletBlock2d(nn.Module):
     """2D multi-scale Haar wavelet detail branch capturing sharp ATM/0DTE kinks."""
 
+    folded = False
+
     def __init__(self, channels: int) -> None:
         super().__init__()
         self.detail_proj = nn.Sequential(
@@ -112,6 +183,24 @@ class HaarWaveletBlock2d(nn.Module):
         pad_h = h % 2
         pad_w = w % 2
         xp = F.pad(x, (0, pad_w, 0, pad_h), mode="replicate") if (pad_h or pad_w) else x
+        if self.folded:
+            # Compose the 4 Haar signs with the learned 1x1 projection. The
+            # resulting stride-2 kernel avoids materializing four feature maps.
+            proj = self.detail_proj[0]
+            assert isinstance(proj, nn.Conv2d)
+            ll, lh, hl, hh = proj.weight.flatten(1).chunk(4, dim=1)
+            kernel = 0.5 * torch.stack(
+                (
+                    ll + lh + hl + hh,
+                    ll - lh + hl - hh,
+                    ll + lh - hl - hh,
+                    ll - lh - hl + hh,
+                ),
+                dim=-1,
+            ).unflatten(-1, (2, 2))
+            mixed = F.conv2d(xp, kernel, proj.bias, stride=2)
+            mixed = self.detail_proj[2](self.detail_proj[1](mixed))
+            return F.interpolate(mixed, size=(h, w), mode="bilinear", align_corners=False)
         x00 = xp[:, :, 0::2, 0::2]
         x01 = xp[:, :, 0::2, 1::2]
         x10 = xp[:, :, 1::2, 0::2]
@@ -172,6 +261,8 @@ class SurfaceWNOEncoder(nn.Module):
     # One 1024-window context contains 8192 independent 16x12 surfaces. Bound
     # the spatial activations before temporal fusion and full-batch losses.
     max_frames_per_chunk = 1024
+    retain_frames = 0
+    channels_last = False
 
     def __init__(
         self,
@@ -209,8 +300,11 @@ class SurfaceWNOEncoder(nn.Module):
         b, t, c, hk, wt = surface.shape
         x = surface.reshape(b * t, c, hk, wt)
         vis = None if mask is None else mask.reshape(b * t, 1, hk, wt)
+        n = b * t
+        needs_chunking = n > self.max_frames_per_chunk
+        needs_ckpt = torch.is_grad_enabled() and n > self.retain_frames
         out: Tensor
-        if b * t > self.max_frames_per_chunk:
+        if needs_chunking or needs_ckpt:
             out = self._encode_chunks(x, vis)
         else:
             out = self._encode_frames(x, vis)
@@ -228,10 +322,12 @@ class SurfaceWNOEncoder(nn.Module):
             dtype=torch.get_autocast_dtype(device),
             cache_enabled=False,
         ):
-            for start in range(0, x.size(0), self.max_frames_per_chunk):
-                sl = slice(start, start + self.max_frames_per_chunk)
+            chunk = self.max_frames_per_chunk
+            for start in range(0, x.size(0), chunk):
+                sl = slice(start, start + chunk)
                 mask = None if vis is None else vis[sl]
-                if torch.is_grad_enabled():
+                # Retain the LAST chunks so backward frees them before replay.
+                if torch.is_grad_enabled() and x.size(0) - start > self.retain_frames:
                     # Preserve dropout on replay, even when inputs have no gradients.
                     parts.append(
                         checkpoint(
@@ -255,7 +351,10 @@ class SurfaceWNOEncoder(nn.Module):
             x = x * vis + self.mask_token.to(x.dtype) * (1.0 - vis)
 
         coords = self.coords.to(device=x.device, dtype=x.dtype).expand(n, -1, -1, -1)
-        h = self.lift(torch.cat((x, vis, coords), dim=1))
+        lifted = torch.cat((x, vis, coords), dim=1)
+        if self.channels_last:
+            lifted = lifted.contiguous(memory_format=torch.channels_last)
+        h = self.lift(lifted)
         for layer in self.layers:
             h = layer(h)
 
@@ -268,6 +367,30 @@ class SurfaceWNOEncoder(nn.Module):
         return out
 
 
+def configure_surfaces(model: nn.Module, plan: str) -> None:
+    """Apply one measured plan to online, target and supervised WNO encoders."""
+    chunk, retain, folded, dense = SURFACE_PLANS[plan]
+    for encoder in model.modules():
+        if not isinstance(encoder, SurfaceWNOEncoder):
+            continue
+        encoder.max_frames_per_chunk = chunk
+        encoder.retain_frames = retain
+        encoder.channels_last = folded
+        encoder.to(memory_format=torch.channels_last if folded else torch.contiguous_format)
+        for layer in encoder.layers:
+            assert isinstance(layer, WNO2dLayer)
+            layer.wavelet.folded = encoder.channels_last
+            spec = layer.spectral
+            spec.analysis = spec.synthesis = None
+            if dense:
+                h, w = encoder.n_k, encoder.n_tau
+                mk = min(spec.modes_k, h // 2)
+                mt = min(spec.modes_tau, w // 2 + 1)
+                a, s = _fourier_bases(h, w, mk, mt)
+                spec.analysis = a.to(device=encoder.coords.device)
+                spec.synthesis = s.to(device=encoder.coords.device)
+
+
 class WaveletScatteringLogSig(nn.Module):
     """Parameter-free multi-scale Haar scattering + depth-2 Log-Signature front-end.
 
@@ -277,6 +400,9 @@ class WaveletScatteringLogSig(nn.Module):
     - Depth-1 path increments & Depth-2 antisymmetric Levy areas (monotone time-warp invariant).
     """
 
+    triu_i: Tensor
+    triu_j: Tensor
+
     def __init__(self, in_channels: int, *, num_scales: int = 3) -> None:
         super().__init__()
         self.in_channels = in_channels
@@ -284,6 +410,9 @@ class WaveletScatteringLogSig(nn.Module):
         n_pairs = (in_channels * (in_channels - 1)) // 2
         # Features: S1, S2, leverage, mean, std, depth-1 increments, and depth-2 Levy areas
         self.out_dim = (2 * num_scales + max(num_scales - 1, 0) + 3) * in_channels + n_pairs
+        triu_i, triu_j = torch.triu_indices(in_channels, in_channels, offset=1)
+        self.register_buffer("triu_i", triu_i, persistent=False)
+        self.register_buffer("triu_j", triu_j, persistent=False)
 
     def forward(self, sub_seq: Tensor) -> Tensor:
         """Transform ``(..., L, C)`` into ``(..., out_dim)`` rough-path/scattering features."""
@@ -296,14 +425,15 @@ class WaveletScatteringLogSig(nn.Module):
         dx = torch.diff(x, dim=1)  # (N, L-1, C)
         inc = x_rel[:, -1, :]  # (N, C)
         x_mid = 0.5 * (x_rel[:, :-1, :] + x_rel[:, 1:, :])
-        # Outer product summed over time: (N, C, C)
-        area_mat = 0.5 * (
-            torch.einsum("ntc,ntd->ncd", x_mid, dx) - torch.einsum("ntd,ntc->ncd", x_mid, dx)
-        )
-        triu_i, triu_j = torch.triu_indices(c, c, offset=1, device=x.device)
-        levy_areas = torch.sign(area_mat[:, triu_i, triu_j]) * torch.log1p(
-            area_mat[:, triu_i, triu_j].abs()
-        )
+        # Single batched GEMM + antisymmetrization: (N, C, C)
+        prod = torch.bmm(x_mid.transpose(1, 2), dx)
+        area_mat = 0.5 * (prod - prod.transpose(1, 2))
+        if c == self.in_channels:
+            ti, tj = self.triu_i, self.triu_j
+        else:
+            ti, tj = torch.triu_indices(c, c, offset=1, device=x.device)
+        levy_raw = area_mat[:, ti, tj]
+        levy_areas = torch.sign(levy_raw) * torch.log1p(levy_raw.abs())
 
         # Multi-scale dyadic Haar scattering + cross-scale return-volatility leverage
         s1_list: list[Tensor] = []

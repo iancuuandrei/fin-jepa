@@ -226,17 +226,36 @@ class _TritonSSMScanFn(torch.autograd.Function):
 
 
 @_compiler_disable
+def _triton_ssm_scan_eager(decay: Tensor, drive: Tensor) -> Tensor:
+    result: Tensor = _TritonSSMScanFn.apply(decay, drive)
+    return result
+
+
+def _is_compiling() -> bool:
+    compiler_mod = getattr(torch, "compiler", None)
+    fn = getattr(compiler_mod, "is_compiling", None)
+    return bool(fn()) if callable(fn) else False
+
+
 def fused_real_diagonal_ssm_scan(decay: Tensor, drive: Tensor) -> Tensor:
     """Compute causal recurrence h_t = decay_t * h_{t-1} + drive_t over (B, T, D).
 
-    Uses a single SRAM-fused Triton kernel on CUDA when Triton is available, and
-    an exact PyTorch recurrence fallback on CPU / non-Triton hosts.
+    Uses an identity fast path for T == 1 (target snapshots), lets TorchInductor
+    fuse short compiled scans (T <= 16) without graph breaks, and dispatches the
+    SRAM-fused Triton kernel on eager CUDA paths (or longer sequences <= 64).
     """
-    if _TRITON_AVAILABLE and decay.is_cuda and drive.is_cuda and decay.shape[1] <= 64:
-        result: Tensor = _TritonSSMScanFn.apply(decay, drive)
-        return result
-
     b, t, d = decay.shape
+    if t == 1:
+        return drive
+    if (
+        _TRITON_AVAILABLE
+        and decay.is_cuda
+        and drive.is_cuda
+        and t <= 64
+        and not (_is_compiling() and t <= 16)
+    ):
+        return _triton_ssm_scan_eager(decay, drive)
+
     h = torch.zeros((b, d), device=decay.device, dtype=decay.dtype)
     outs: list[Tensor] = []
     for step in range(t):
