@@ -243,8 +243,8 @@ class WNO2dLayer(nn.Module):
     def forward(self, x: Tensor) -> Tensor:
         h = self.spectral(x) + self.wavelet(x) + self.pointwise(x)
         x = self.norm1(x + F.gelu(h))
-        x = self.norm2(x + self.ffn(x))
-        return x
+        out: Tensor = self.norm2(x + self.ffn(x))
+        return out
 
 
 class SurfaceWNOEncoder(nn.Module):
@@ -519,8 +519,8 @@ class RealDiagonalSSMBlock(nn.Module):
         y = c_gate * h_seq + self.d_skip * u
         y = self.out_proj(y * F.silu(gate))
         x = x + self.drop(y)
-        x = x + self.ffn(self.norm2(x))
-        return x
+        out: Tensor = x + self.ffn(self.norm2(x))
+        return out
 
 
 class MicrostructureSSMEncoder(nn.Module):
