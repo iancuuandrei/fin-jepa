@@ -207,6 +207,7 @@ def predict(model: NAVLAWJEPA, pool: Pool, bs: int, diagnostics: bool = False) -
         if diagnostics:
             z = y["z_ctx"]
             future = model.encode_targets(b["future_surface"][:, -1:], b["future_micro"][:, -1:])
+            out.setdefault("z_ctx", []).append(z.cpu())
             out.setdefault("radius", []).append(z.norm(dim=-1).cpu())
             out.setdefault("innovation", []).append((future[:, 0] - z).cpu())
     return {k: torch.cat(v).double() for k, v in out.items()}
@@ -215,6 +216,7 @@ def predict(model: NAVLAWJEPA, pool: Pool, bs: int, diagnostics: bool = False) -
 def scores(
     prediction: Tensor,
     target: Tensor,
+    z_ctx: Tensor | None = None,
     radius: Tensor | None = None,
     innovation: Tensor | None = None,
 ) -> dict[str, Any]:
@@ -234,6 +236,16 @@ def scores(
     row["tail_auroc"] = binary_auroc(
         prediction.mean((1, 2)).numpy(), (signed >= signed.quantile(0.9)).numpy()
     )
+    if z_ctx is not None:
+        sv_z = torch.linalg.svdvals(z_ctx - z_ctx.mean(0))
+        prob_z = sv_z / sv_z.sum().clamp_min(1e-12)
+        row["repr_rank"] = (
+            float((-torch.special.xlogy(prob_z, prob_z).sum()).exp()) if sv_z.sum() > 0 else 0.0
+        )
+        row["mean_r"] = float(z_ctx.norm(dim=-1).mean().item())
+        mean_sq_norm = float(z_ctx.square().sum(dim=-1).mean().item())
+        mean_vec_sq = float(z_ctx.mean(dim=0).square().sum().item())
+        row["eta_mu"] = mean_vec_sq / max(mean_sq_norm, 1e-12)
     if radius is not None and innovation is not None:
         row["stress_rho"] = spearman_rank_corr(radius.numpy(), target.abs().mean((1, 2)).numpy())
         sv = torch.linalg.svdvals(innovation - innovation.mean(0))
@@ -295,12 +307,21 @@ def fit(
     torch.manual_seed(seed)
     gen = torch.Generator(device=device).manual_seed(seed + 77)
     model = make_model(preset, reg).to(device)
-    optimizer = torch.optim.AdamW(
-        (p for p in model.parameters() if p.requires_grad),
-        lr=3e-4,
-        weight_decay=0.01,
-        fused=cuda,
-    )
+    trainable_params = [p for p in model.parameters() if p.requires_grad]
+    try:
+        optimizer = torch.optim.AdamW(
+            trainable_params,
+            lr=3e-4,
+            weight_decay=0.01,
+            fused=cuda,
+        )
+    except Exception:
+        optimizer = torch.optim.AdamW(
+            trainable_params,
+            lr=3e-4,
+            weight_decay=0.01,
+            fused=False,
+        )
     config = dict(run_id=run_id, seed=seed, model=asdict(model.config))
     folder.mkdir(parents=True, exist_ok=True)
     resume, best = folder / "progress.pt", folder / "best.pt"
@@ -324,11 +345,17 @@ def fit(
         if not best.exists():
             raise ValueError("Missing validation-selected checkpoint")
     run_model: torch.nn.Module = model
-    if cuda and hasattr(torch, "compile"):
+    compiled_active = False
+    can_compile = (
+        cuda and hasattr(torch, "compile") and torch.cuda.get_device_capability(device)[0] >= 8
+    )
+    if can_compile:
         try:
             run_model = torch.compile(model)  # type: ignore[assignment]
+            compiled_active = True
         except Exception:
             run_model = model
+            compiled_active = False
     since = time.monotonic()
     warmup = max(1, steps // 10)
     for step in range(start, steps):
@@ -342,8 +369,20 @@ def fit(
         optimizer.param_groups[0]["lr"] = 3e-4 * factor
         idx = torch.randint(train.valid_origins, (bs,), device=device, generator=gen)
         optimizer.zero_grad(set_to_none=True)
-        with torch.autocast(device_type=device.type, dtype=torch.bfloat16, enabled=use_bf16):
-            loss = run_model(**_batch(train, train.valid_origin_indices[idx]))["loss"]
+        batch_in = _batch(train, train.valid_origin_indices[idx])
+        try:
+            with torch.autocast(device_type=device.type, dtype=torch.bfloat16, enabled=use_bf16):
+                loss = run_model(**batch_in)["loss"]
+        except Exception as exc:
+            if not compiled_active or step != start or isinstance(exc, torch.OutOfMemoryError):
+                raise
+            if hasattr(torch, "_dynamo") and hasattr(torch._dynamo, "reset"):
+                torch._dynamo.reset()
+            run_model = model
+            compiled_active = False
+            print(f"torch.compile fallback to eager at step {step}: {exc!r}", flush=True)
+            with torch.autocast(device_type=device.type, dtype=torch.bfloat16, enabled=use_bf16):
+                loss = run_model(**batch_in)["loss"]
         loss.backward()
         grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         loss_v, grad_v = torch.stack((loss.detach().float(), grad_norm.detach().float())).tolist()
@@ -374,13 +413,18 @@ def fit(
                 f"{reg} seed {seed} step {step + 1}/{steps}  validation MSE {mse:.6f}", flush=True
             )
     chosen = restore(best)
-    return dict(
+    result = dict(
         regularizer=reg,
         seed=seed,
         best_step=chosen["next_step"],
         validation_mse=chosen["best_loss"],
         metrics=report(splits["test"], predict(model, splits["test"], bs, True)),
     )
+    if hasattr(torch, "_dynamo") and hasattr(torch._dynamo, "reset"):
+        torch._dynamo.reset()
+    if cuda:
+        torch.cuda.empty_cache()
+    return result
 
 
 def run(root: Path, out: Path, mode: str, device: torch.device) -> dict[str, Any]:
@@ -433,12 +477,25 @@ def run(root: Path, out: Path, mode: str, device: torch.device) -> dict[str, Any
     for reg in REGS:
         rows = [f["metrics"]["pooled"] for f in fits if f["regularizer"] == reg]
         summary[reg] = {}
-        for key in ("mse", "rv_r2", "spread_r2", "tail_auroc", "innovation_rank", "stress_rho"):
+        for key in (
+            "mse",
+            "rv_r2",
+            "spread_r2",
+            "tail_auroc",
+            "repr_rank",
+            "innovation_rank",
+            "mean_r",
+            "eta_mu",
+            "stress_rho",
+        ):
             values = [row[key] for row in rows]
-            summary[reg][key] = {
-                "mean": float(np.mean(values)),
-                "sample_sd": float(np.std(values, ddof=1)),
-            }
+            if any(v is None for v in values):
+                summary[reg][key] = None
+            else:
+                summary[reg][key] = {
+                    "mean": float(np.mean(values)),
+                    "sample_sd": float(np.std(values, ddof=1)),
+                }
     output = dict(spec=spec, run_id=run_id, fits=fits, baselines=baseline, summary=summary)
     json.dumps(output, allow_nan=False)
     atomic_write_json(dest / "results.json", output)

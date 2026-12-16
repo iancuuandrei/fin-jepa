@@ -368,6 +368,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
             hedge_step_stride=int(args.hedge_step_stride),
             eval_seed=int(args.eval_seed),
             use_bf16=use_bf16,
+            train_batcher=train_batcher,
         )
         bundles.append(bundle)
         if asset_batchers:
@@ -387,6 +388,26 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
                     "bfly_arb_pct": round(bundle.metrics.bfly_arb_pct, 3),
                     "tail_stress_auroc": round(bundle.metrics.tail_stress_auroc, 4),
                     "hedge_pnl_rmse": round(bundle.metrics.hedge_pnl_rmse, 4),
+                    "repr_rank": (
+                        round(bundle.metrics.repr_rank, 2)
+                        if bundle.metrics.repr_rank is not None
+                        else None
+                    ),
+                    "innovation_rank": (
+                        round(bundle.metrics.innovation_rank, 2)
+                        if bundle.metrics.innovation_rank is not None
+                        else None
+                    ),
+                    "eta_mu": (
+                        round(bundle.metrics.eta_mu, 3)
+                        if bundle.metrics.eta_mu is not None
+                        else None
+                    ),
+                    "z_probe_rv_r2": (
+                        round(bundle.metrics.z_probe_rv_r2, 4)
+                        if bundle.metrics.z_probe_rv_r2 is not None
+                        else None
+                    ),
                 }
             ),
             flush=True,

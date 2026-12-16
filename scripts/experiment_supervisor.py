@@ -235,6 +235,10 @@ def run_supervisor(
             ]
             if "polar_weight" in job:
                 cli_args += ["--polar-weight", str(float(job["polar_weight"]))]
+            if "target_init_norm" in job and job["target_init_norm"] is not None:
+                cli_args += ["--target-init-norm", str(float(job["target_init_norm"]))]
+            if "auto_grad_ratio" in job and job["auto_grad_ratio"] is not None:
+                cli_args += ["--auto-grad-ratio", str(float(job["auto_grad_ratio"]))]
             if "surface_head" in job:
                 cli_args += ["--surface-head", str(job["surface_head"])]
             if bool(job.get("use_har_context", False)):

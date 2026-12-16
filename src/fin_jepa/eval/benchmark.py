@@ -165,9 +165,15 @@ class BenchmarkMetrics:
     iv_rmse_by_horizon_pct: dict[str, float]
     rv_rmse_by_horizon: dict[str, float]
     spread_rmse_by_horizon: dict[str, float]
-    # Task 4: Latent Representation Stress Geometry
+    # Task 4: Latent Representation Stress Geometry & Frozen Linear Probe
     stress_norm_rho: float | None = None
     innovation_rank: float | None = None
+    repr_rank: float | None = None
+    mean_r: float | None = None
+    eta_mu: float | None = None
+    z_probe_rv_r2: float | None = None
+    z_probe_spread_r2: float | None = None
+    z_probe_tail_auroc: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -533,6 +539,63 @@ def _evaluate_real_price_hedging(
 
 
 @torch.no_grad()
+def _fit_and_score_z_probe(
+    model: nn.Module,
+    train_batcher: GPUResidentVolLiquidityBatcher,
+    z_eval: Tensor,
+    rv_true: np.ndarray,
+    spd_true: np.ndarray,
+    tail_labels: np.ndarray,
+    *,
+    batch_size: int,
+    max_probe_train_windows: int,
+    eval_seed: int,
+    use_bf16: bool,
+    device: torch.device,
+) -> tuple[float, float, float]:
+    """Fit a strictly causal Ridge probe on frozen train ``z_t`` (NO HAR skip) and score on eval."""
+    tr_origins = _chronological_eval_origins(train_batcher, max_windows=max_probe_train_windows)
+    n_tr = int(tr_origins.numel())
+    if n_tr < 16 or z_eval.shape[0] < 8:
+        return 0.0, 0.0, 0.5
+    mask_gen = torch.Generator(device=device).manual_seed(eval_seed + 131)
+    z_tr_list: list[Tensor] = []
+    y_tr_list: list[Tensor] = []
+    for start in range(0, n_tr, batch_size):
+        chunk = tr_origins[start : start + batch_size]
+        batch = _gather_origins_batch(
+            train_batcher, chunk, mask_gen=mask_gen, apply_random_mask=True
+        )
+        har_f = compute_causal_har_features(train_batcher, chunk)
+        out = _forward_model(model, batch, use_bf16=use_bf16, device=device, har_features=har_f)
+        if "z_ctx" not in out:
+            return 0.0, 0.0, 0.5
+        z_tr_list.append(out["z_ctx"].detach().float().cpu())
+        y_tr_list.append(batch["future_liquidity_targets"].detach().float().cpu())
+    x_tr = torch.cat(z_tr_list, dim=0).double()
+    y_tr = torch.cat(y_tr_list, dim=0).double().reshape(x_tr.shape[0], -1)
+    x_te = z_eval.double()
+    x_mu = x_tr.mean(dim=0, keepdim=True)
+    y_mu = y_tr.mean(dim=0, keepdim=True)
+    x_tr_c = x_tr - x_mu
+    y_tr_c = y_tr - y_mu
+    x_te_c = x_te - x_mu
+    d = x_tr_c.shape[1]
+    alpha = 1e-2 * max(float(x_tr_c.square().mean().item()), 1e-6) * float(x_tr_c.shape[0])
+    gram = x_tr_c.T @ x_tr_c + alpha * torch.eye(d, dtype=torch.float64)
+    rhs = x_tr_c.T @ y_tr_c
+    try:
+        w = torch.linalg.solve(gram, rhs)
+    except RuntimeError:
+        w = torch.linalg.lstsq(gram, rhs).solution
+    pred = (x_te_c @ w + y_mu).reshape(x_te.shape[0], -1, 2).numpy()
+    rv_r2 = _r2_score(pred[:, :, 0], rv_true)
+    spd_r2 = _r2_score(pred[:, :, 1], spd_true)
+    auroc = binary_auroc(pred.mean(axis=(1, 2)), tail_labels)
+    return rv_r2, spd_r2, auroc
+
+
+@torch.no_grad()
 def evaluate_model_on_batcher(
     model: nn.Module,
     test_batcher: GPUResidentVolLiquidityBatcher,
@@ -547,6 +610,7 @@ def evaluate_model_on_batcher(
     hedge_step_stride: int = 12,
     eval_seed: int = 202607,
     use_bf16: bool = False,
+    train_batcher: GPUResidentVolLiquidityBatcher | None = None,
 ) -> EvaluationBundle:
     """Evaluate one model across all 4 paper tasks + per-horizon breakdown on locked Test split."""
     was_training = model.training
@@ -594,6 +658,7 @@ def evaluate_model_on_batcher(
         stress_true_list: list[np.ndarray] = []
         gex_sign_list: list[np.ndarray] = []
         z_norm_list: list[np.ndarray] = []
+        z_ctx_list: list[Tensor] = []
         innovations: list[Tensor] = []
 
         for start in range(0, n_win, batch_size):
@@ -669,7 +734,9 @@ def evaluate_model_on_batcher(
             gex_sign_list.append(cur_gex)
 
             if "z_ctx" in out:
-                z_norm_list.append(out["z_ctx"].detach().float().norm(dim=-1).cpu().numpy())
+                z_f = out["z_ctx"].detach().float()
+                z_norm_list.append(z_f.norm(dim=-1).cpu().numpy())
+                z_ctx_list.append(z_f.cpu())
 
             # Diagnostic only, computed after causal prediction on the same
             # checkpoint, origins and masks as rho. No target enters inference.
@@ -747,6 +814,40 @@ def evaluate_model_on_batcher(
         stress_mag = np.abs(rv_t).mean(axis=1) + np.abs(spd_t).mean(axis=1)
         stress_rho = spearman_rank_corr(z_norms, stress_mag)
 
+    repr_rank: float | None = None
+    mean_r: float | None = None
+    eta_mu: float | None = None
+    z_probe_rv_r2: float | None = None
+    z_probe_spread_r2: float | None = None
+    z_probe_tail_auroc: float | None = None
+    if z_ctx_list:
+        z_all = torch.cat(z_ctx_list, dim=0).double()
+        sv_z = torch.linalg.svdvals(z_all - z_all.mean(0))
+        prob_z = sv_z / sv_z.sum().clamp_min(1e-12)
+        repr_rank = (
+            float(torch.exp(-torch.special.xlogy(prob_z, prob_z).sum())) if sv_z.sum() > 0 else 0.0
+        )
+        mean_r = float(z_all.norm(dim=-1).mean().item())
+        mean_sq_norm = float(z_all.square().sum(dim=-1).mean().item())
+        mean_vec_sq = float(z_all.mean(dim=0).square().sum().item())
+        eta_mu = mean_vec_sq / max(mean_sq_norm, 1e-12)
+        if train_batcher is not None:
+            with torch.random.fork_rng(devices=fork_devices):
+                torch.manual_seed(eval_seed + 101)
+                z_probe_rv_r2, z_probe_spread_r2, z_probe_tail_auroc = _fit_and_score_z_probe(
+                    model,
+                    train_batcher,
+                    z_all,
+                    rv_t,
+                    spd_t,
+                    tail_labels,
+                    batch_size=batch_size,
+                    max_probe_train_windows=min(max_eval_windows * 2, 4096),
+                    eval_seed=eval_seed,
+                    use_bf16=use_bf16,
+                    device=device,
+                )
+
     innovation_rank = None
     if innovations:
         delta = torch.cat(innovations).double()
@@ -788,6 +889,12 @@ def evaluate_model_on_batcher(
         spread_rmse_by_horizon=spd_by_h,
         stress_norm_rho=stress_rho,
         innovation_rank=innovation_rank,
+        repr_rank=repr_rank,
+        mean_r=mean_r,
+        eta_mu=eta_mu,
+        z_probe_rv_r2=z_probe_rv_r2,
+        z_probe_spread_r2=z_probe_spread_r2,
+        z_probe_tail_auroc=z_probe_tail_auroc,
     )
 
     return EvaluationBundle(
@@ -1002,6 +1109,33 @@ def format_benchmark_markdown(
             f"{m.neg_gex_tail_auroc:.3f} | {m.pos_gex_rv_rmse:.4f} | "
             f"{m.pos_gex_tail_auroc:.3f} | {rho_str} |"
         )
+
+    if any(b.metrics.repr_rank is not None for b in bundles):
+        lines.append("")
+        lines.append(
+            "## Table 2b: Latent Representation Geometry & Frozen-z Linear Probe (No HAR Skip)"
+        )
+        lines.append("")
+        lines.append(
+            "| Model | Repr Rank | Innov Rank | Mean ||z|| | eta_mu "
+            "| Stress rho | Probe RV R^2 | Probe Spd R^2 | Probe AUROC |"
+        )
+        lines.append("| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+        for b in bundles:
+            m = b.metrics
+            if m.repr_rank is None:
+                continue
+            inn_s = f"{m.innovation_rank:.2f}" if m.innovation_rank is not None else "--"
+            mr_s = f"{m.mean_r:.2f}" if m.mean_r is not None else "--"
+            eta_s = f"{m.eta_mu:.3f}" if m.eta_mu is not None else "--"
+            rho_s = f"{m.stress_norm_rho:+.3f}" if m.stress_norm_rho is not None else "--"
+            prv_s = f"{m.z_probe_rv_r2:+.3f}" if m.z_probe_rv_r2 is not None else "--"
+            psp_s = f"{m.z_probe_spread_r2:+.3f}" if m.z_probe_spread_r2 is not None else "--"
+            pau_s = f"{m.z_probe_tail_auroc:.3f}" if m.z_probe_tail_auroc is not None else "--"
+            lines.append(
+                f"| {m.name} | {m.repr_rank:.2f} | {inn_s} | {mr_s} | {eta_s} | "
+                f"{rho_s} | {prv_s} | {psp_s} | {pau_s} |"
+            )
 
     if comparisons:
         lines.append("")

@@ -1,0 +1,86 @@
+base_config: configs/navl_aw_jepa_8m.yaml
+primary_name: v3_stab_polar005_zinit8_seed13
+
+paper_data:
+  assets: [BTC, ETH]
+  bars_per_day: 288
+  block_len: 15
+  checkpoint: final
+  months: [2024-01, 2024-02, 2024-03, 2024-04, 2024-05, 2024-06, 2024-07, 2024-08, 2024-09, 2024-10, 2024-11, 2024-12, 2025-01, 2025-02, 2025-03, 2025-04, 2025-05, 2025-06]
+
+# Targeted real-market stability & latent-scale interventions on corrected Crypto v3 shards.
+# Complements (without retraining) the completed 15-job sweep in configs/v3_queue_8m.yaml.
+jobs:
+  # 1. Headline intervention: PolarReg (lambda=0.05) with ONLY final bottleneck layer scaled to E[||z_0||]=8.0 (sqrt(64))
+  - id: v3_stab_polar005_zinit8_seed13
+    preset: base_8m
+    regularizer: polar_reg
+    polar_weight: 0.05
+    target_init_norm: 8.0
+    transition_loss: ou_gmm
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  # 2. Second matched seed for last-layer stationary-scale initialization at lambda=0.05
+  - id: v3_stab_polar005_zinit8_seed29
+    preset: base_8m
+    regularizer: polar_reg
+    polar_weight: 0.05
+    target_init_norm: 8.0
+    transition_loss: ou_gmm
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 29
+
+  # 3. Alternative fix: standard init + automatic step-0 train-batch gradient-ratio calibration (gamma=0.30)
+  - id: v3_stab_polar_gratio030_seed13
+    preset: base_8m
+    regularizer: polar_reg
+    polar_weight: 0.05
+    auto_grad_ratio: 0.30
+    transition_loss: ou_gmm
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  # 4. Symmetry test: sub-critical SIGReg calibrated to gamma=0.05 (does SIGReg also collapse below NoReg on real crypto?)
+  - id: v3_stab_sigreg_gratio005_seed13
+    preset: base_8m
+    regularizer: sig_reg
+    polar_weight: 0.05
+    auto_grad_ratio: 0.05
+    transition_loss: ou_gmm
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  # 5. Direct quantile PolarReg (v2 formulation) on corrected v3 shards at lambda=0.05
+  - id: v3_stab_polar_naive005_seed13
+    preset: base_8m
+    regularizer: polar_naive
+    polar_weight: 0.05
+    transition_loss: ou_gmm
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13

@@ -128,34 +128,124 @@ def _latent_diagnostics(
     pred_mse: float,
     persist_mse: float,
     fut_liq: torch.Tensor,
+    ou_cov_h: torch.Tensor | None = None,
+    ou_chol_h: torch.Tensor | None = None,
 ) -> dict[str, float]:
-    """Compute persistence ratio, innovation effective rank, and stress-norm Spearman rho."""
+    """Compute persistence ratio, repr/innov ranks, mean energy eta_mu, stress rho, and OU eigs."""
     zc = z_ctx.detach().float()
     zt = z_tgt.detach().float()
     persist_ratio = float(pred_mse / max(persist_mse, 1e-8))
 
-    # Effective rank of longest-horizon latent innovation (z_{t+H} - z_t)
-    delta = zt[:, -1, :] - zc
-    delta_c = delta - delta.mean(dim=0, keepdim=True)
-    svals = torch.linalg.svdvals(delta_c)
-    s_sum = float(svals.sum().item())
-    if s_sum > 1e-12:
-        p = (svals / s_sum).clamp_min(1e-12)
-        eff_rank = float(torch.exp(-(p * torch.log(p)).sum()).item())
-    else:
-        eff_rank = 0.0
+    def _shannon_rank(mat: torch.Tensor) -> float:
+        mc = mat - mat.mean(dim=0, keepdim=True)
+        sv = torch.linalg.svdvals(mc)
+        s_sum = float(sv.sum().item())
+        if s_sum <= 1e-12:
+            return 0.0
+        prob = (sv / s_sum).clamp_min(1e-12)
+        return float(torch.exp(-(prob * torch.log(prob)).sum()).item())
+
+    repr_eff_rank = _shannon_rank(zc)
+    innov_eff_rank = _shannon_rank(zt[:, -1, :] - zc)
+
+    # Mean-energy fraction eta_mu = ||E[z]||^2 / E[||z||^2]
+    norms = zc.norm(dim=-1)
+    mean_r = float(norms.mean().item())
+    mean_vec_sq = float(zc.mean(dim=0).square().sum().item())
+    mean_sq_norm = float(zc.square().sum(dim=-1).mean().item())
+    eta_mu = mean_vec_sq / max(mean_sq_norm, 1e-12)
 
     # Spearman rank correlation between ||z_ctx||_2 and realized future liquidity stress
-    norms = zc.norm(dim=-1)
     stress = fut_liq.detach().float().abs().mean(dim=(1, 2))
     from fin_jepa.eval.benchmark import spearman_rank_corr
 
     stress_rho = spearman_rank_corr(norms.cpu().numpy(), stress.cpu().numpy())
 
-    return {
+    out: dict[str, float] = {
         "persist_ratio": persist_ratio,
-        "innov_eff_rank": eff_rank,
+        "repr_eff_rank": repr_eff_rank,
+        "innov_eff_rank": innov_eff_rank,
+        "mean_r": mean_r,
+        "eta_mu": eta_mu,
         "stress_rho": stress_rho,
+    }
+    if ou_cov_h is not None and ou_chol_h is not None:
+        eigs = torch.linalg.eigvalsh(ou_cov_h.detach().float())
+        out["ou_eig_min"] = float(eigs[..., 0].mean().item())
+        diag_l = torch.diagonal(ou_chol_h.detach().float(), dim1=-2, dim2=-1).clamp_min(1e-8)
+        out["ou_logdet_h"] = float((2.0 * torch.log(diag_l).mean(dim=-1)).mean().item())
+    return out
+
+
+def _measure_latent_grad_norms(
+    model: NAVLAWJEPA,
+    batch: dict[str, torch.Tensor],
+    *,
+    use_bf16: bool,
+) -> dict[str, float]:
+    """Measure exact ||dL_trans/dz_ctx||_F and unit-weight ||dL_reg/dz_ctx||_F (tiny memory)."""
+    was_training = model.training
+    model.eval()
+    try:
+        with (
+            torch.no_grad(),
+            torch.autocast(
+                device_type=batch["context_surface"].device.type,
+                dtype=torch.bfloat16,
+                enabled=use_bf16,
+            ),
+        ):
+            z_ctx_raw = model.online_encoder(
+                batch["context_surface"],
+                batch["context_micro"],
+                surface_mask=batch["surface_mask"],
+            )
+            z_tgt = model.encode_targets(batch["future_surface"], batch["future_micro"])
+        z = z_ctx_raw.detach().float().clone().requires_grad_(True)
+        with torch.autocast(device_type=z.device.type, enabled=False):
+            har_in = model._prepare_har_context(
+                batch.get("context_har"), batch_size=z.shape[0], device=z.device
+            )
+            z_pred_in = z
+            if har_in is not None and model.har_norm is not None and model.har_ctx_proj is not None:
+                z_pred_in = z + model.har_ctx_proj(model.har_norm(har_in).float())
+            pred = model.predictor(z_pred_in, model.horizons)
+            if model.config.transition_loss == "ou_gmm":
+                trans_loss = model.ou_gmm_loss(
+                    pred["expert_means"],
+                    pred["expert_poles"],
+                    pred["expert_weights"],
+                    pred["router_gates"],
+                    model.horizons,
+                    z_tgt.float(),
+                    expert_log_scale=None,
+                )["loss"]
+            elif model.config.transition_loss == "aw2":
+                trans_loss = model.aw2_loss(
+                    z, pred["pred_mean"], pred["pred_log_std"], z_tgt.float()
+                )["loss"]
+            else:
+                trans_loss = (pred["pred_mean"] - z_tgt.float()).square().mean()
+            g_trans = torch.autograd.grad(trans_loss, z, retain_graph=False)[0]
+            g_trans_norm = float(g_trans.norm().item())
+
+            if model.reg_loss is not None:
+                z_r = z_ctx_raw.detach().float().clone().requires_grad_(True)
+                reg_loss = model.reg_loss(z_r)["loss"]
+                g_reg = torch.autograd.grad(reg_loss, z_r, retain_graph=False)[0]
+                g_reg_unit = float(g_reg.norm().item())
+            else:
+                g_reg_unit = 0.0
+    finally:
+        if was_training:
+            model.train()
+    lam = float(model.config.polar_weight) if model.reg_loss is not None else 0.0
+    g_reg_scaled = lam * g_reg_unit
+    return {
+        "g_trans": g_trans_norm,
+        "g_reg_unit": g_reg_unit,
+        "g_reg_scaled": g_reg_scaled,
+        "g_ratio": g_reg_scaled / max(g_trans_norm, 1e-12),
     }
 
 
@@ -185,7 +275,10 @@ def evaluate_split(
         cal_v: list[float] = []
         bfly_v: list[float] = []
         p_ratios: list[float] = []
+        repr_ranks: list[float] = []
         eff_ranks: list[float] = []
+        mean_rs: list[float] = []
+        eta_mus: list[float] = []
         s_rhos: list[float] = []
         k_t = model.grid.k_tensor(device=device)
         tau_t = model.grid.tau_tensor(device=device)
@@ -217,7 +310,10 @@ def evaluate_split(
                 batch["future_liquidity_targets"],
             )
             p_ratios.append(diag["persist_ratio"])
+            repr_ranks.append(diag["repr_eff_rank"])
             eff_ranks.append(diag["innov_eff_rank"])
+            mean_rs.append(diag["mean_r"])
+            eta_mus.append(diag["eta_mu"])
             s_rhos.append(diag["stress_rho"])
 
     if was_training:
@@ -234,7 +330,10 @@ def evaluate_split(
         "cal_arb": float(max(cal_v)),
         "bfly_arb": float(max(bfly_v)),
         "persist_ratio": float(sum(p_ratios) / len(p_ratios)),
+        "repr_eff_rank": float(sum(repr_ranks) / len(repr_ranks)),
         "innov_eff_rank": float(sum(eff_ranks) / len(eff_ranks)),
+        "mean_r": float(sum(mean_rs) / len(mean_rs)),
+        "eta_mu": float(sum(eta_mus) / len(eta_mus)),
         "stress_rho": float(sum(s_rhos) / len(s_rhos)),
     }
 
@@ -422,19 +521,34 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
 
     out_dir = Path(args.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    tag_extra = ""
+    if getattr(args, "target_init_norm", None) is not None:
+        tag_extra += f"_zinit{str(args.target_init_norm).replace('.', 'p')}"
+    if getattr(args, "auto_grad_ratio", None) is not None:
+        tag_extra += f"_gratio{str(args.auto_grad_ratio).replace('.', 'p')}"
     run_tag = (
-        f"{args.preset}_{args.regularizer}_{args.transition_loss}_{args.modality}_seed{args.seed}"
+        f"{args.preset}_{args.regularizer}_{args.transition_loss}_{args.modality}"
+        f"{tag_extra}_seed{args.seed}"
     )
     resume_ckpt = out_dir / f"{run_tag}.resume.pt"
     best_ckpt = out_dir / f"{run_tag}.best.pt"
     metrics_path = out_dir / f"{run_tag}.metrics.jsonl"
+    calib_receipt = out_dir / f"{run_tag}.calibration.json"
 
     sample_gen = torch.Generator(device=device).manual_seed(args.seed + 77)
     start_step = 0
     best_loss = float("inf")
     prior_elapsed = 0.0
+    init_calibration: dict[str, Any] | None = None
 
     if args.resume and resume_ckpt.exists():
+        if calib_receipt.exists():
+            init_calibration = json.loads(calib_receipt.read_text(encoding="utf-8"))
+            if "resolved_polar_weight" in init_calibration:
+                cfg = dataclasses.replace(
+                    cfg, polar_weight=float(init_calibration["resolved_polar_weight"])
+                )
+                model.config = cfg
         meta = load_verified_checkpoint(
             resume_ckpt,
             model=model,
@@ -461,6 +575,43 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
             }
             print(json.dumps(summary))
             return summary
+    else:
+        # Fresh-start calibration strictly on training batches (zero val/test peeking)
+        cal_gen = torch.Generator(device=device).manual_seed(args.seed + 555)
+        cal_bs = min(int(args.batch_size), max(8, train_batcher.valid_origins))
+        if getattr(args, "target_init_norm", None) is not None:
+            cal_batch = train_batcher.sample_batch(cal_bs, generator=cal_gen)
+            z_cal = model.calibrate_last_layer_norm(
+                cal_batch["context_surface"],
+                cal_batch["context_micro"],
+                target_norm=float(args.target_init_norm),
+                surface_mask=cal_batch["surface_mask"],
+                use_bf16=use_bf16,
+            )
+            init_calibration = {**(init_calibration or {}), "latent_init": z_cal}
+        if getattr(args, "auto_grad_ratio", None) is not None and model.reg_loss is not None:
+            gamma = float(args.auto_grad_ratio)
+            g_tr_vals: list[float] = []
+            g_rg_vals: list[float] = []
+            for _ in range(2):
+                cb = train_batcher.sample_batch(cal_bs, generator=cal_gen)
+                gn = _measure_latent_grad_norms(model, cb, use_bf16=use_bf16)
+                g_tr_vals.append(gn["g_trans"])
+                g_rg_vals.append(gn["g_reg_unit"])
+            mean_gtr = float(sum(g_tr_vals) / len(g_tr_vals))
+            mean_grg = float(sum(g_rg_vals) / len(g_rg_vals))
+            resolved_lam = float(gamma * mean_gtr / max(mean_grg, 1e-12))
+            cfg = dataclasses.replace(cfg, polar_weight=resolved_lam)
+            model.config = cfg
+            init_calibration = {
+                **(init_calibration or {}),
+                "target_grad_ratio": gamma,
+                "step0_g_trans": round(mean_gtr, 6),
+                "step0_g_reg_unit": round(mean_grg, 6),
+                "resolved_polar_weight": resolved_lam,
+            }
+        if init_calibration is not None:
+            calib_receipt.write_text(json.dumps(init_calibration, indent=2), encoding="utf-8")
 
     run_model: torch.nn.Module = model
     compiled_active = False
@@ -489,6 +640,8 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
         "best_selection_metric": "val_surf+val_liq" if val_batcher is not None else "train_loss",
         "resident_vram_mb": round(train_batcher.resident_bytes / (1024.0**2), 2),
         "trainable_params": trainable_params,
+        "polar_weight": round(float(model.config.polar_weight), 8),
+        "init_calibration": init_calibration,
     }
     print(json.dumps(start_banner))
 
@@ -630,7 +783,10 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                     "val_liq": round(val_metrics["liq"], 5),
                     "val_downstream": round(val_select, 5),
                     "val_persist_ratio": round(val_metrics["persist_ratio"], 4),
+                    "val_repr_rank": round(val_metrics["repr_eff_rank"], 2),
                     "val_eff_rank": round(val_metrics["innov_eff_rank"], 2),
+                    "val_mean_r": round(val_metrics["mean_r"], 3),
+                    "val_eta_mu": round(val_metrics["eta_mu"], 4),
                     "val_stress_rho": round(val_metrics["stress_rho"], 4),
                     "val_cal_arb": val_metrics["cal_arb"],
                     "val_bfly_arb": val_metrics["bfly_arb"],
@@ -652,6 +808,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                         status="best_val",
                     )
 
+            grad_probe_steps = {0, 100, 500, 1000, 2000, 3000, args.max_steps - 1}
             log_cadence = max(args.log_every, 1)
             if step % log_cadence == 0 or step == args.max_steps - 1:
                 arb = static_arbitrage_diagnostics(
@@ -665,6 +822,8 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                     float(out["mse_metric"].item()),
                     float(out["persist_mse"].item()),
                     batch["future_liquidity_targets"],
+                    ou_cov_h=out.get("ou_cov_h"),
+                    ou_chol_h=out.get("ou_chol_h"),
                 )
                 elapsed = prior_elapsed + (time.monotonic() - t_session)
                 row = {
@@ -677,7 +836,10 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                     "pred_mse": round(float(out["mse_metric"].item()), 5),
                     "persist_mse": round(float(out["persist_mse"].item()), 5),
                     "persist_ratio": round(diag["persist_ratio"], 4),
+                    "repr_rank": round(diag["repr_eff_rank"], 2),
                     "eff_rank": round(diag["innov_eff_rank"], 2),
+                    "mean_r": round(diag["mean_r"], 3),
+                    "eta_mu": round(diag["eta_mu"], 4),
                     "stress_rho": round(diag["stress_rho"], 4),
                     "grad_norm": round(grad_norm, 4),
                     "cal_arb": arb.calendar_violation_rate,
@@ -685,6 +847,14 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                     "csd_rate": round(float(out["critical_slowing_rate"].mean().item()), 5),
                     "elapsed_s": round(elapsed, 2),
                 }
+                if "ou_eig_min" in diag:
+                    row["ou_eig_min"] = round(diag["ou_eig_min"], 6)
+                    row["ou_logdet_h"] = round(diag["ou_logdet_h"], 4)
+                if step in grad_probe_steps:
+                    gn = _measure_latent_grad_norms(model, batch, use_bf16=use_bf16)
+                    row["g_ratio"] = round(gn["g_ratio"], 5)
+                    row["g_trans_z"] = round(gn["g_trans"], 5)
+                    row["g_reg_z"] = round(gn["g_reg_scaled"], 5)
                 _append_jsonl(metrics_path, row)
                 print(json.dumps(row))
 
@@ -766,7 +936,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--regularizer",
         default="polar_reg",
-        choices=["polar_reg", "polar_naive", "sig_reg", "rdm_reg", "none"],
+        choices=[
+            "polar_reg",
+            "polar_radial",
+            "polar_angular",
+            "polar_naive",
+            "sig_reg",
+            "rdm_reg",
+            "none",
+        ],
     )
     parser.add_argument(
         "--transition-loss",
@@ -779,6 +957,18 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["multimodal", "surface_only", "micro_only"],
     )
     parser.add_argument("--polar-weight", type=float, default=None)
+    parser.add_argument(
+        "--target-init-norm",
+        type=float,
+        default=None,
+        help="Optional step-0 calibration scaling ONLY bottleneck[-1] so E[||z||]=target.",
+    )
+    parser.add_argument(
+        "--auto-grad-ratio",
+        type=float,
+        default=None,
+        help="Step-0 calibration setting lambda = gamma * ||dL_trans/dz|| / ||dL_reg/dz||.",
+    )
     parser.add_argument("--surface-head", default="ssvi", choices=["ssvi", "essvi"])
     parser.add_argument("--use-har-context", action="store_true")
     parser.add_argument("--use-surface-anchor", action="store_true")

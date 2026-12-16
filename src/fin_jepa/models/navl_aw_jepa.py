@@ -253,6 +253,10 @@ class NAVLAWJEPA(nn.Module):
     def _build_regularizer(name: str) -> nn.Module | None:
         if name == "polar_reg":
             return PolarRegLoss()
+        if name == "polar_radial":
+            return PolarRegLoss(naive=False, radial_weight=1.0, angular_weight=0.0)
+        if name == "polar_angular":
+            return PolarRegLoss(naive=False, radial_weight=0.0, angular_weight=1.0)
         if name == "polar_naive":
             return PolarRegLoss(naive=True)
         if name == "sig_reg":
@@ -262,6 +266,59 @@ class NAVLAWJEPA(nn.Module):
         if name == "none":
             return None
         raise ValueError(f"Unknown regularizer: {name!r}")
+
+    @torch.no_grad()
+    def scale_last_layer(self, scale: float) -> None:
+        """Multiply ONLY the final bottleneck projection and sync EMA target."""
+        if not (scale > 0.0):
+            raise ValueError(f"scale must be strictly positive, got {scale}")
+        last = self.online_encoder.bottleneck[-1]
+        if not isinstance(last, nn.Linear):
+            raise TypeError(f"Expected Linear final bottleneck layer, got {type(last).__name__}")
+        last.weight.mul_(float(scale))
+        if last.bias is not None:
+            last.bias.mul_(float(scale))
+        if self.target_encoder is not None:
+            self.target_encoder.load_state_dict(self.online_encoder.state_dict())
+
+    @torch.no_grad()
+    def calibrate_last_layer_norm(
+        self,
+        context_surface: Tensor,
+        context_micro: Tensor,
+        *,
+        target_norm: float,
+        surface_mask: Tensor | None = None,
+        use_bf16: bool = False,
+    ) -> dict[str, float]:
+        """Scale ONLY the final bottleneck layer so E[||z_ctx||_2] == target_norm at step 0.
+
+        Preserves exact centered direction geometry and leaves all upstream WNO/SSM/GELU
+        layers untouched, then copies online weights into the EMA target encoder.
+        """
+        if not (target_norm > 0.0):
+            raise ValueError(f"target_norm must be strictly positive, got {target_norm}")
+        was_training = self.online_encoder.training
+        self.online_encoder.eval()
+        try:
+            with torch.autocast(
+                device_type=context_surface.device.type, dtype=torch.bfloat16, enabled=use_bf16
+            ):
+                z0 = self.online_encoder(context_surface, context_micro, surface_mask=surface_mask)
+            pre_norm = float(z0.float().norm(dim=-1).mean().item())
+            if pre_norm <= 1e-12:
+                raise RuntimeError("Initial latent norm is zero; cannot calibrate last layer.")
+            scale = float(target_norm) / pre_norm
+            self.scale_last_layer(scale)
+            with torch.autocast(
+                device_type=context_surface.device.type, dtype=torch.bfloat16, enabled=use_bf16
+            ):
+                z1 = self.online_encoder(context_surface, context_micro, surface_mask=surface_mask)
+            post_norm = float(z1.float().norm(dim=-1).mean().item())
+        finally:
+            if was_training:
+                self.online_encoder.train()
+        return {"pre_norm": pre_norm, "scale_factor": scale, "post_norm": post_norm}
 
     @torch.no_grad()
     def update_ema(self, *, step: int | None = None, warmup_steps: int = 250) -> None:
@@ -505,6 +562,11 @@ class NAVLAWJEPA(nn.Module):
             "router_entropy": pred["router_entropy"].detach(),
             "propagator_kernel": pred["propagator_kernel"].detach(),
             "mean_latent_norm": z_ctx.norm(dim=-1).mean().detach(),
+            **(
+                {"ou_cov_h": trans_out["cov_h"], "ou_chol_h": trans_out["chol_h"]}
+                if "cov_h" in trans_out and "chol_h" in trans_out
+                else {}
+            ),
         }
 
 
