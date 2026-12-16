@@ -1,5 +1,5 @@
 base_config: configs/navl_aw_jepa_8m.yaml
-primary_name: v3_stab_polar005_zinit8_seed13
+primary_name: v3_stab_polar32_gratio030_seed13
 
 paper_data:
   assets: [BTC, ETH]
@@ -8,15 +8,164 @@ paper_data:
   checkpoint: final
   months: [2024-01, 2024-02, 2024-03, 2024-04, 2024-05, 2024-06, 2024-07, 2024-08, 2024-09, 2024-10, 2024-11, 2024-12, 2025-01, 2025-02, 2025-03, 2025-04, 2025-05, 2025-06]
 
-# Targeted real-market stability & latent-scale interventions on corrected Crypto v3 shards.
-# Complements (without retraining) the completed 15-job sweep in configs/v3_queue_8m.yaml.
+# Exploratory Seed-13 Pilot Queue (12 jobs, ~4.5h on RTX PRO 6000 full_dft; run with --validation-only).
+# Replicate locked configurations on seeds 29 & 47 via configs/v3_stability_crypto_multiseed_8m.yaml.
+# Every job with seed=13 shares bit-identical initial weights and mini-batch streams (calibration is RNG-forked).
 jobs:
-  # 1. Headline intervention: PolarReg (lambda=0.05) with ONLY final bottleneck layer scaled to E[||z_0||]=8.0 (sqrt(64))
+  # 1. Published PolarReg step sizes (radial=3, angular=2) at nominal lambda=0.05 under learned OU-GMM
+  - id: v3_stab_polar32_lam005_seed13
+    preset: base_8m
+    regularizer: polar_reg_32
+    polar_weight: 0.05
+    transition_loss: ou_gmm
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  # 2. PolarReg 3/2 calibrated to weak step-0 gradient ratio gamma=0.05 (8 train batches) under learned OU-GMM
+  - id: v3_stab_polar32_gratio005_seed13
+    preset: base_8m
+    regularizer: polar_reg_32
+    polar_weight: 0.05
+    auto_grad_ratio: 0.05
+    grad_calib_batches: 8
+    transition_loss: ou_gmm
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  # 3. PolarReg 3/2 calibrated to moderate step-0 gradient ratio gamma=0.30 (8 train batches) under learned OU-GMM
+  - id: v3_stab_polar32_gratio030_seed13
+    preset: base_8m
+    regularizer: polar_reg_32
+    polar_weight: 0.05
+    auto_grad_ratio: 0.30
+    grad_calib_batches: 8
+    transition_loss: ou_gmm
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  # 4. Equal-exposure order test (Low -> High -> Common) with constant LR on [0, 600) & constant EMA (0 warmup)
+  - id: v3_stab_polar32_low_high_seed13
+    preset: base_8m
+    regularizer: polar_reg_32
+    polar_weight: 0.05
+    polar_schedule_mode: gratio
+    polar_weight_schedule: "300:0.02,600:1.50,3750:0.25"
+    grad_calib_batches: 8
+    lr_schedule: cosine
+    lr_hold_steps: 600
+    ema_warmup_steps: 0
+    transition_loss: ou_gmm
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  # 5. Equal-exposure order test (High -> Low -> Common): exact same sum(lambda) & sum(lr*lambda) as job 4
+  - id: v3_stab_polar32_high_low_seed13
+    preset: base_8m
+    regularizer: polar_reg_32
+    polar_weight: 0.05
+    polar_schedule_mode: gratio
+    polar_weight_schedule: "300:1.50,600:0.02,3750:0.25"
+    grad_calib_batches: 8
+    lr_schedule: cosine
+    lr_hold_steps: 600
+    ema_warmup_steps: 0
+    transition_loss: ou_gmm
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  # 6. Objective control: NoReg with MSE latent transition loss
+  - id: v3_stab_noreg_mse_seed13
+    preset: base_8m
+    regularizer: none
+    polar_weight: 0.0
+    transition_loss: mse
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  # 7. Objective control: PolarReg 3/2 with MSE at matched step-0 gradient ratio gamma=0.05 (8 batches)
+  - id: v3_stab_polar32_mse_gratio005_seed13
+    preset: base_8m
+    regularizer: polar_reg_32
+    polar_weight: 0.05
+    auto_grad_ratio: 0.05
+    grad_calib_batches: 8
+    transition_loss: mse
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  # 8. Covariance control: NoReg with frozen step-0 router-weighted temporal OU covariance (8 batches)
+  - id: v3_stab_noreg_ou_fixed_cov_seed13
+    preset: base_8m
+    regularizer: none
+    polar_weight: 0.0
+    grad_calib_batches: 8
+    transition_loss: ou_fixed_cov
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  # 9. Covariance control: PolarReg 3/2 with frozen temporal OU covariance at gamma=0.05 (8 batches)
+  - id: v3_stab_polar32_ou_fixed_cov_gratio005_seed13
+    preset: base_8m
+    regularizer: polar_reg_32
+    polar_weight: 0.05
+    auto_grad_ratio: 0.05
+    grad_calib_batches: 8
+    transition_loss: ou_fixed_cov
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 13
+
+  # 10. Last-layer-only scale rescue of collapsed v3 PolarReg 1/1 (lambda=0.05, E[||z_0||]=8.0, 8 batches)
   - id: v3_stab_polar005_zinit8_seed13
     preset: base_8m
     regularizer: polar_reg
     polar_weight: 0.05
     target_init_norm: 8.0
+    grad_calib_batches: 8
     transition_loss: ou_gmm
     modality: multimodal
     surface_head: essvi
@@ -26,42 +175,13 @@ jobs:
     max_steps: 3750
     seed: 13
 
-  # 2. Second matched seed for last-layer stationary-scale initialization at lambda=0.05
-  - id: v3_stab_polar005_zinit8_seed29
-    preset: base_8m
-    regularizer: polar_reg
-    polar_weight: 0.05
-    target_init_norm: 8.0
-    transition_loss: ou_gmm
-    modality: multimodal
-    surface_head: essvi
-    use_har_context: true
-    use_surface_anchor: true
-    batch_size: 1024
-    max_steps: 3750
-    seed: 29
-
-  # 3. Alternative fix: standard init + automatic step-0 train-batch gradient-ratio calibration (gamma=0.30)
-  - id: v3_stab_polar_gratio030_seed13
-    preset: base_8m
-    regularizer: polar_reg
-    polar_weight: 0.05
-    auto_grad_ratio: 0.30
-    transition_loss: ou_gmm
-    modality: multimodal
-    surface_head: essvi
-    use_har_context: true
-    use_surface_anchor: true
-    batch_size: 1024
-    max_steps: 3750
-    seed: 13
-
-  # 4. Symmetry test: sub-critical SIGReg calibrated to gamma=0.05 (does SIGReg also collapse below NoReg on real crypto?)
+  # 11. Symmetry control: sub-critical SIGReg at matched step-0 gradient ratio gamma=0.05 (8 batches)
   - id: v3_stab_sigreg_gratio005_seed13
     preset: base_8m
     regularizer: sig_reg
     polar_weight: 0.05
     auto_grad_ratio: 0.05
+    grad_calib_batches: 8
     transition_loss: ou_gmm
     modality: multimodal
     surface_head: essvi
@@ -71,7 +191,7 @@ jobs:
     max_steps: 3750
     seed: 13
 
-  # 5. Direct quantile PolarReg (v2 formulation) on corrected v3 shards at lambda=0.05
+  # 12. Direct-quantile PolarReg (v2 formulation) on corrected v3 shards at lambda=0.05
   - id: v3_stab_polar_naive005_seed13
     preset: base_8m
     regularizer: polar_naive

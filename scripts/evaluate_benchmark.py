@@ -228,7 +228,7 @@ def _construct_model_from_checkpoint(
         m_cfg = ModelConfig(**m_kwargs)
         model = NAVLAWJEPA(m_cfg).to(device)
         is_primary_like = (
-            m_cfg.regularizer == "polar_reg"
+            m_cfg.regularizer in {"polar_reg", "polar_reg_32"}
             and m_cfg.transition_loss == "ou_gmm"
             and m_cfg.modality_mode == "multimodal"
         )
@@ -294,7 +294,19 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
         purge_bars=int(args.purge_bars),
     )
     train_batcher = splits["train"]
-    eval_split_name = "test" if "test" in splits else ("val" if "val" in splits else "train")
+    req_split = str(getattr(args, "eval_split", "auto"))
+    if req_split == "val":
+        if "val" not in splits:
+            raise ValueError("--eval-split val requested, but val_fraction <= 0 gave no val split.")
+        eval_split_name = "val"
+    elif req_split == "test":
+        if "test" not in splits:
+            raise ValueError(
+                "--eval-split test requested, but test_fraction <= 0 gave no test split."
+            )
+        eval_split_name = "test"
+    else:
+        eval_split_name = "test" if "test" in splits else ("val" if "val" in splits else "train")
     eval_batcher = splits[eval_split_name]
 
     bundles: list[EvaluationBundle] = []
@@ -547,6 +559,11 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     md_text = format_benchmark_markdown(
         bundles, comparisons, per_asset_metrics=per_asset_metrics or None
     )
+    if eval_split_name != "test":
+        md_text = (
+            f"> **Evaluation split:** `{eval_split_name}` "
+            f"(exploratory — held-out test split untouched)\n\n{md_text}"
+        )
     tex_text = format_benchmark_latex(
         bundles, comparisons, per_asset_metrics=per_asset_metrics or None
     )
@@ -629,6 +646,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--block-len", type=int, default=15)
     parser.add_argument("--synthetic-steps", type=int, default=1024)
     parser.add_argument("--strict-paper", action="store_true")
+    parser.add_argument(
+        "--eval-split",
+        default="auto",
+        choices=["auto", "val", "test"],
+        help="Explicit split to score ('val' keeps test untouched during exploratory runs).",
+    )
     parser.add_argument("--eval-seed", type=int, default=202607)
     parser.add_argument("--seed", type=int, default=13)
     parser.add_argument(

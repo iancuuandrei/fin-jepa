@@ -11,7 +11,7 @@ from torch import Tensor, nn
 from torch.nn import functional as F
 
 from fin_jepa.losses.adapted_sinkhorn import LatentAdaptedWassersteinLoss, sinkhorn_divergence
-from fin_jepa.losses.ou_likelihood import CoupledOUMixtureLoss
+from fin_jepa.losses.ou_likelihood import CoupledOUMixtureLoss, coupled_ou_conditional_cov
 from fin_jepa.losses.polar_reg import PolarRegLoss, RDMRegLoss, SIGRegLoss
 from fin_jepa.models.encoders import MicrostructureSSMEncoder, SurfaceWNOEncoder
 from fin_jepa.models.predictor import LaplaceLiftMoEPredictor
@@ -43,8 +43,8 @@ class ModelConfig:
     n_tau: int = 12
     horizons: tuple[float, ...] = (1.0, 4.0, 15.0, 60.0)
     dropout: float = 0.05
-    regularizer: str = "polar_reg"  # polar_reg | sig_reg | rdm_reg | none
-    transition_loss: str = "aw2"  # ou_gmm | aw2 | w2 | mse
+    regularizer: str = "polar_reg"  # polar_reg | polar_reg_32 | sig_reg | rdm_reg | none
+    transition_loss: str = "aw2"  # ou_gmm | ou_fixed_cov | aw2 | w2 | mse
     modality_mode: str = "multimodal"  # multimodal | surface_only | micro_only
     use_ema_target: bool = True
     ema_decay: float = 0.996
@@ -186,6 +186,8 @@ class MultimodalEncoder(nn.Module):
 class NAVLAWJEPA(nn.Module):
     """No-Arbitrage Vol-Liquidity Adapted-Wasserstein JEPA World Model."""
 
+    horizons: Tensor
+
     def __init__(self, config: ModelConfig | None = None, grid: SurfaceGrid | None = None) -> None:
         super().__init__()
         self.config = config or MODEL_PRESETS["base_8m"]
@@ -248,11 +250,19 @@ class NAVLAWJEPA(nn.Module):
         self.reg_loss = self._build_regularizer(self.config.regularizer)
         self.aw2_loss = LatentAdaptedWassersteinLoss()
         self.ou_gmm_loss = CoupledOUMixtureLoss()
+        # Register frozen temporal covariance buffers ONLY for ou_fixed_cov so legacy/ou_gmm
+        # state_dicts remain 100% key-identical with completed v3 checkpoints.
+        if self.config.transition_loss == "ou_fixed_cov":
+            eye_h = torch.eye(len(self.config.horizons), dtype=torch.float32)
+            self.register_buffer("fixed_ou_cov_h", eye_h.clone())
+            self.register_buffer("fixed_ou_chol_h", eye_h.clone())
 
     @staticmethod
     def _build_regularizer(name: str) -> nn.Module | None:
         if name == "polar_reg":
             return PolarRegLoss()
+        if name == "polar_reg_32":
+            return PolarRegLoss(naive=False, radial_weight=3.0, angular_weight=2.0)
         if name == "polar_radial":
             return PolarRegLoss(naive=False, radial_weight=1.0, angular_weight=0.0)
         if name == "polar_angular":
@@ -266,6 +276,76 @@ class NAVLAWJEPA(nn.Module):
         if name == "none":
             return None
         raise ValueError(f"Unknown regularizer: {name!r}")
+
+    @torch.no_grad()
+    def calibrate_fixed_ou_covariance(
+        self,
+        batches: list[dict[str, Tensor]],
+        *,
+        use_bf16: bool = False,
+    ) -> dict[str, Any]:
+        """Freeze a single router-weighted step-0 OU temporal covariance across training batches."""
+        if self.config.transition_loss != "ou_fixed_cov":
+            raise RuntimeError(
+                "calibrate_fixed_ou_covariance requires transition_loss='ou_fixed_cov'"
+            )
+        if not batches:
+            raise ValueError("At least one calibration batch is required.")
+        was_training = self.training
+        self.eval()
+        n_h = len(self.config.horizons)
+        device = self.horizons.device
+        accum = torch.zeros((n_h, n_h), device=device, dtype=torch.float32)
+        total_n = 0
+        try:
+            for batch in batches:
+                with torch.autocast(
+                    device_type=device.type, dtype=torch.bfloat16, enabled=use_bf16
+                ):
+                    z_ctx = self.online_encoder(
+                        batch["context_surface"],
+                        batch["context_micro"],
+                        surface_mask=batch["surface_mask"],
+                    )
+                    har_in = self._prepare_har_context(
+                        batch.get("context_har"), batch_size=z_ctx.shape[0], device=device
+                    )
+                    z_pred_in = z_ctx
+                    if (
+                        har_in is not None
+                        and self.har_norm is not None
+                        and self.har_ctx_proj is not None
+                    ):
+                        z_pred_in = z_ctx + self.har_ctx_proj(self.har_norm(har_in).to(z_ctx.dtype))
+                    pred = self.predictor(z_pred_in, self.horizons)
+                cov = coupled_ou_conditional_cov(
+                    pred["expert_poles"],
+                    pred["expert_weights"],
+                    self.horizons,
+                    jitter=self.ou_gmm_loss.jitter,
+                )  # (B, E, H, H)
+                gates = pred["router_gates"].float()  # (B, E)
+                accum = accum + (cov * gates[..., None, None]).sum(dim=(0, 1))
+                total_n += int(z_ctx.shape[0])
+            cov_mean = 0.5 * (accum / max(total_n, 1) + (accum / max(total_n, 1)).T)
+            chol = torch.linalg.cholesky(cov_mean)
+            cov_buf = self.get_buffer("fixed_ou_cov_h")
+            chol_buf = self.get_buffer("fixed_ou_chol_h")
+            cov_buf.copy_(cov_mean)
+            chol_buf.copy_(chol)
+            eigs = torch.linalg.eigvalsh(cov_mean)
+            logdet_h = float((2.0 * torch.log(torch.diagonal(chol).clamp_min(1e-8))).mean().item())
+            stats = {
+                "num_batches": len(batches),
+                "num_samples": total_n,
+                "eig_min": float(eigs[0].item()),
+                "eig_max": float(eigs[-1].item()),
+                "logdet_h": logdet_h,
+            }
+        finally:
+            if was_training:
+                self.train()
+        return stats
 
     @torch.no_grad()
     def scale_last_layer(self, scale: float) -> None:
@@ -319,6 +399,63 @@ class NAVLAWJEPA(nn.Module):
             if was_training:
                 self.online_encoder.train()
         return {"pre_norm": pre_norm, "scale_factor": scale, "post_norm": post_norm}
+
+    @torch.no_grad()
+    def calibrate_last_layer_norm_batches(
+        self,
+        batches: list[dict[str, Tensor]],
+        *,
+        target_norm: float,
+        use_bf16: bool = False,
+    ) -> dict[str, float]:
+        """Scale ONLY bottleneck[-1] so mean E[||z_ctx||_2] over batches equals target_norm."""
+        if not (target_norm > 0.0):
+            raise ValueError(f"target_norm must be strictly positive, got {target_norm}")
+        if not batches:
+            raise ValueError("At least one calibration batch is required.")
+        was_training = self.online_encoder.training
+        self.online_encoder.eval()
+        device = self.horizons.device
+        try:
+            pre_sum = 0.0
+            total_n = 0
+            for batch in batches:
+                with torch.autocast(
+                    device_type=device.type, dtype=torch.bfloat16, enabled=use_bf16
+                ):
+                    z0 = self.online_encoder(
+                        batch["context_surface"],
+                        batch["context_micro"],
+                        surface_mask=batch["surface_mask"],
+                    )
+                pre_sum += float(z0.float().norm(dim=-1).sum().item())
+                total_n += int(z0.shape[0])
+            pre_norm = pre_sum / max(total_n, 1)
+            if pre_norm <= 1e-12:
+                raise RuntimeError("Initial latent norm is zero; cannot calibrate last layer.")
+            scale = float(target_norm) / pre_norm
+            self.scale_last_layer(scale)
+            post_sum = 0.0
+            for batch in batches:
+                with torch.autocast(
+                    device_type=device.type, dtype=torch.bfloat16, enabled=use_bf16
+                ):
+                    z1 = self.online_encoder(
+                        batch["context_surface"],
+                        batch["context_micro"],
+                        surface_mask=batch["surface_mask"],
+                    )
+                post_sum += float(z1.float().norm(dim=-1).sum().item())
+            post_norm = post_sum / max(total_n, 1)
+        finally:
+            if was_training:
+                self.online_encoder.train()
+        return {
+            "pre_norm": pre_norm,
+            "scale_factor": scale,
+            "post_norm": post_norm,
+            "num_batches": float(len(batches)),
+        }
 
     @torch.no_grad()
     def update_ema(self, *, step: int | None = None, warmup_steps: int = 250) -> None:
@@ -433,6 +570,7 @@ class NAVLAWJEPA(nn.Module):
         surface_mask: Tensor | None = None,
         future_liquidity_targets: Tensor | None = None,
         context_har: Tensor | None = None,
+        reg_weight: Tensor | float | None = None,
     ) -> dict[str, Tensor]:
         """Full multimodal forward pass + all JEPA, no-arbitrage, and auxiliary losses.
 
@@ -459,7 +597,7 @@ class NAVLAWJEPA(nn.Module):
         liq_pred = causal["liquidity_pred"]
         z_tgt = self.encode_targets(future_surface, future_micro)
 
-        # 1. Latent transition loss (ou_gmm vs aw2 vs w2 vs mse — ablation A2)
+        # 1. Latent transition loss (ou_gmm vs ou_fixed_cov vs aw2 vs w2 vs mse — ablation A2)
         if self.config.transition_loss == "ou_gmm":
             # Keep stationary scale strictly tied to 1.0 (matching unit-variance regularizer)
             trans_out = self.ou_gmm_loss(
@@ -470,6 +608,19 @@ class NAVLAWJEPA(nn.Module):
                 self.horizons,
                 z_tgt,
                 expert_log_scale=None,
+            )
+            transition_loss = trans_out["loss"]
+        elif self.config.transition_loss == "ou_fixed_cov":
+            trans_out = self.ou_gmm_loss(
+                pred["expert_means"],
+                pred["expert_poles"],
+                pred["expert_weights"],
+                pred["router_gates"],
+                self.horizons,
+                z_tgt,
+                expert_log_scale=None,
+                fixed_cov_h=self.get_buffer("fixed_ou_cov_h"),
+                fixed_chol_h=self.get_buffer("fixed_ou_chol_h"),
             )
             transition_loss = trans_out["loss"]
         elif self.config.transition_loss == "aw2":
@@ -530,9 +681,10 @@ class NAVLAWJEPA(nn.Module):
         else:
             liq_loss = z_ctx.new_zeros(())
 
+        active_polar_weight = self.config.polar_weight if reg_weight is None else reg_weight
         total_loss = (
             self.config.aw2_weight * transition_loss
-            + self.config.polar_weight * reg_loss_val
+            + active_polar_weight * reg_loss_val
             + self.config.surface_recon_weight * surf_loss
             + self.config.aux_liquidity_weight * liq_loss
             + self.config.balance_weight * pred["balance_loss"]

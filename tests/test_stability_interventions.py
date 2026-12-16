@@ -19,6 +19,7 @@ from fin_jepa.models.navl_aw_jepa import MODEL_PRESETS, NAVLAWJEPA
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import colab_train_blackwell as tr  # noqa: E402
+import evaluate_benchmark as eb  # noqa: E402
 
 
 def _make_synth_batcher(n_steps: int = 320, seed: int = 11) -> GPUResidentVolLiquidityBatcher:
@@ -221,13 +222,260 @@ def test_benchmark_reports_repr_geometry_and_frozen_z_probe() -> None:
     assert "Table 2b: Latent Representation Geometry & Frozen-z Linear Probe" in md
 
 
+def test_polar_reg_32_and_ou_fixed_cov_state_dict_compat() -> None:
+    torch.manual_seed(17)
+    cfg_ou = dataclasses.replace(
+        MODEL_PRESETS["tiny"], regularizer="polar_reg", transition_loss="ou_gmm"
+    )
+    m_ou = NAVLAWJEPA(cfg_ou)
+    assert "fixed_ou_cov_h" not in m_ou.state_dict()
+    assert "fixed_ou_chol_h" not in m_ou.state_dict()
+
+    torch.manual_seed(17)
+    cfg_fixed = dataclasses.replace(
+        MODEL_PRESETS["tiny"], regularizer="polar_reg_32", transition_loss="ou_fixed_cov"
+    )
+    m_fixed = NAVLAWJEPA(cfg_fixed)
+    assert m_fixed.reg_loss is not None
+    assert getattr(m_fixed.reg_loss, "radial_weight", None) == 3.0
+    assert getattr(m_fixed.reg_loss, "angular_weight", None) == 2.0
+    assert "fixed_ou_cov_h" in m_fixed.state_dict()
+    assert "fixed_ou_chol_h" in m_fixed.state_dict()
+
+    # Exact bit-identical initial weights shared between ou_gmm and ou_fixed_cov at same seed
+    for k, v in m_ou.state_dict().items():
+        assert torch.equal(v, m_fixed.state_dict()[k]), f"Init mismatch on {k}"
+
+    batcher = _make_synth_batcher(n_steps=160)
+    gen = torch.Generator().manual_seed(42)
+    cal_batches = [batcher.sample_batch(8, generator=gen) for _ in range(8)]
+    cov_stats = m_fixed.calibrate_fixed_ou_covariance(cal_batches)
+    assert cov_stats["num_batches"] == 8
+    assert cov_stats["eig_min"] > 0.0
+    cov_before = m_fixed.get_buffer("fixed_ou_cov_h").clone()
+
+    b = cal_batches[0]
+    out = m_fixed(
+        b["context_surface"],
+        b["context_micro"],
+        b["future_surface"],
+        b["future_micro"],
+        surface_mask=b["surface_mask"],
+        future_liquidity_targets=b["future_liquidity_targets"],
+    )
+    assert torch.isfinite(out["loss"])
+    assert torch.allclose(out["ou_cov_h"][0, 0], cov_before, atol=1e-6)
+    out["loss"].backward()
+    assert torch.equal(m_fixed.get_buffer("fixed_ou_cov_h"), cov_before)
+
+
+def test_equal_exposure_order_schedule_neutralizes_warmup_bias() -> None:
+    lo_hi = tr.parse_polar_weight_schedule("300:0.02,600:1.50,3750:0.25")
+    hi_lo = tr.parse_polar_weight_schedule("300:1.50,600:0.02,3750:0.25")
+
+    # Under standard 375-step linear warmup, LR-weighted exposure in first 600 steps diverges (>2x)
+    exp_warm_lh = tr.compute_schedule_exposure(
+        max_steps=3750,
+        warmup_steps=375,
+        base_lr=3e-4,
+        lr_schedule="cosine",
+        lr_hold_steps=0,
+        polar_schedule=lo_hi,
+        default_weight=0.05,
+    )
+    exp_warm_hl = tr.compute_schedule_exposure(
+        max_steps=3750,
+        warmup_steps=375,
+        base_lr=3e-4,
+        lr_schedule="cosine",
+        lr_hold_steps=0,
+        polar_schedule=hi_lo,
+        default_weight=0.05,
+    )
+    assert exp_warm_lh["first_600_sum_lr_lambda"] / exp_warm_hl["first_600_sum_lr_lambda"] > 2.0
+
+    # With lr_hold_steps=600, both nominal AND LR-weighted exposures match to machine precision
+    exp_hold_lh = tr.compute_schedule_exposure(
+        max_steps=3750,
+        warmup_steps=375,
+        base_lr=3e-4,
+        lr_schedule="cosine",
+        lr_hold_steps=600,
+        polar_schedule=lo_hi,
+        default_weight=0.05,
+    )
+    exp_hold_hl = tr.compute_schedule_exposure(
+        max_steps=3750,
+        warmup_steps=375,
+        base_lr=3e-4,
+        lr_schedule="cosine",
+        lr_hold_steps=600,
+        polar_schedule=hi_lo,
+        default_weight=0.05,
+    )
+    for key in (
+        "first_600_sum_lambda",
+        "first_600_sum_lr_lambda",
+        "total_sum_lambda",
+        "total_sum_lr_lambda",
+    ):
+        assert exp_hold_lh[key] == pytest.approx(exp_hold_hl[key], rel=1e-12)
+
+
+def test_order_schedule_resume_validation_only_and_fixed_cov_benchmark(tmp_path: Path) -> None:
+    def _cli(out_dir: Path, sched: str, session_steps: int | None = None) -> list[str]:
+        args = [
+            "--config",
+            str(ROOT / "configs" / "navl_aw_jepa_8m.yaml"),
+            "--preset",
+            "tiny",
+            "--regularizer",
+            "polar_reg_32",
+            "--transition-loss",
+            "ou_fixed_cov",
+            "--surface-head",
+            "essvi",
+            "--use-har-context",
+            "--use-surface-anchor",
+            "--polar-weight-schedule",
+            sched,
+            "--polar-schedule-mode",
+            "gratio",
+            "--grad-calib-batches",
+            "8",
+            "--lr-schedule",
+            "cosine",
+            "--lr-hold-steps",
+            "4",
+            "--ema-warmup-steps",
+            "0",
+            "--validation-only",
+            "--synthetic-steps",
+            "480",
+            "--val-fraction",
+            "0.20",
+            "--test-fraction",
+            "0.15",
+            "--purge-bars",
+            "10",
+            "--batch-size",
+            "8",
+            "--max-steps",
+            "6",
+            "--log-every",
+            "1",
+            "--eval-every",
+            "3",
+            "--checkpoint-every",
+            "2",
+            "--output-dir",
+            str(out_dir),
+            "--seed",
+            "13",
+            "--cpu",
+            "--no-compile",
+            "--resume",
+        ]
+        if session_steps is not None:
+            args += ["--session-steps", str(session_steps)]
+        return args
+
+    lh_dir = tmp_path / "low_high"
+    hl_dir = tmp_path / "high_low"
+    # Pause low_high mid-schedule and resume cleanly
+    s_lh1 = tr.run_training(tr.build_parser().parse_args(_cli(lh_dir, "2:0.02,4:1.50,6:0.25", 3)))
+    assert s_lh1["status"] == "paused_step_budget" and s_lh1["next_step"] == 3
+    s_lh2 = tr.run_training(tr.build_parser().parse_args(_cli(lh_dir, "2:0.02,4:1.50,6:0.25")))
+    assert s_lh2["status"] == "completed" and s_lh2["validation_only"] is True
+    assert s_lh2["test_metrics"] is None
+
+    s_hl = tr.run_training(tr.build_parser().parse_args(_cli(hl_dir, "2:1.50,4:0.02,6:0.25")))
+    assert s_hl["status"] == "completed" and s_hl["test_metrics"] is None
+
+    cal_lh = json.loads(next(lh_dir.glob("*.calibration.json")).read_text(encoding="utf-8"))
+    cal_hl = json.loads(next(hl_dir.glob("*.calibration.json")).read_text(encoding="utf-8"))
+    assert cal_lh["grad_calib_batches"] == 8
+    assert cal_lh["step0_g_trans"] == cal_hl["step0_g_trans"]
+    assert cal_lh["step0_g_reg_unit"] == cal_hl["step0_g_reg_unit"]
+    assert cal_lh["exposure_summary"]["total_sum_lr_lambda"] == pytest.approx(
+        cal_hl["exposure_summary"]["total_sum_lr_lambda"], rel=1e-12
+    )
+    # Verify no test_eval event was emitted in validation-only mode and active_lambda stepped
+    rows_lh = [
+        json.loads(ln)
+        for ln in next(lh_dir.glob("*.metrics.jsonl")).read_text("utf-8").splitlines()
+    ]
+    assert any(r.get("event") == "val_eval" for r in rows_lh)
+    assert not any(r.get("event") == "test_eval" for r in rows_lh)
+    step_lams = {r["step"]: r["active_lambda"] for r in rows_lh if "active_lambda" in r}
+    assert step_lams[0] < step_lams[2] and step_lams[2] > step_lams[4]
+
+    # Evaluate ou_fixed_cov checkpoints strictly on validation split (--eval-split val)
+    bench_out = tmp_path / "bench_val"
+    payload = eb.run_benchmark(
+        eb.build_parser().parse_args(
+            [
+                "--config",
+                str(ROOT / "configs" / "navl_aw_jepa_8m.yaml"),
+                "--checkpoints-dir",
+                str(tmp_path),
+                "--only-subdirs",
+                "low_high",
+                "high_low",
+                "--eval-split",
+                "val",
+                "--synthetic-steps",
+                "480",
+                "--val-fraction",
+                "0.20",
+                "--test-fraction",
+                "0.15",
+                "--purge-bars",
+                "10",
+                "--batch-size",
+                "8",
+                "--max-eval-windows",
+                "16",
+                "--max-hedge-paths",
+                "4",
+                "--hedge-episode-len",
+                "4",
+                "--hedge-step-stride",
+                "2",
+                "--bootstrap-reps",
+                "100",
+                "--prefer-final",
+                "--skip-classical-baselines",
+                "--output-dir",
+                str(bench_out),
+                "--cpu",
+            ]
+        )
+    )
+    assert payload["eval_split"] == "val"
+    assert len(payload["models"]) == 2
+    assert "Evaluation split:** `val`" in (bench_out / "paper_tables.md").read_text("utf-8")
+
+
 def test_stability_queue_and_notebooks_valid() -> None:
-    q_text = (ROOT / "configs" / "v3_stability_crypto_8m.yaml").read_text(encoding="utf-8")
-    q = yaml.safe_load(q_text)
-    assert len(q["jobs"]) == 5
-    assert q["jobs"][0]["target_init_norm"] == 8.0
-    assert q["jobs"][2]["auto_grad_ratio"] == 0.30
-    assert q["jobs"][3]["auto_grad_ratio"] == 0.05
+    q = yaml.safe_load((ROOT / "configs" / "v3_stability_crypto_8m.yaml").read_text("utf-8"))
+    assert len(q["jobs"]) == 12
+    by_id = {j["id"]: j for j in q["jobs"]}
+    assert by_id["v3_stab_polar32_lam005_seed13"]["regularizer"] == "polar_reg_32"
+    assert by_id["v3_stab_polar32_gratio005_seed13"]["grad_calib_batches"] == 8
+    assert by_id["v3_stab_polar32_low_high_seed13"]["lr_hold_steps"] == 600
+    assert by_id["v3_stab_polar32_low_high_seed13"]["ema_warmup_steps"] == 0
+    assert by_id["v3_stab_polar32_high_low_seed13"]["lr_hold_steps"] == 600
+    assert by_id["v3_stab_noreg_mse_seed13"]["transition_loss"] == "mse"
+    assert by_id["v3_stab_noreg_ou_fixed_cov_seed13"]["transition_loss"] == "ou_fixed_cov"
+    assert by_id["v3_stab_polar005_zinit8_seed13"]["target_init_norm"] == 8.0
+
+    q_ms = yaml.safe_load(
+        (ROOT / "configs" / "v3_stability_crypto_multiseed_8m.yaml").read_text("utf-8")
+    )
+    assert len(q_ms["jobs"]) == 20
+    assert {j["seed"] for j in q_ms["jobs"]} == {29, 47}
+
     for nb_name in (
         "04_equity_liquidity_from_archive.ipynb",
         "05_crypto_stability_intervention.ipynb",

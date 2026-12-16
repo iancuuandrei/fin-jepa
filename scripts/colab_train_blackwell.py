@@ -44,6 +44,107 @@ def cosine_lr(step: int, warmup_steps: int, max_steps: int, base_lr: float) -> f
     return base_lr * (0.05 + 0.95 * 0.5 * (1.0 + math.cos(math.pi * progress)))
 
 
+def scheduled_lr(
+    step: int,
+    warmup_steps: int,
+    max_steps: int,
+    base_lr: float,
+    *,
+    lr_schedule: str = "cosine",
+    lr_hold_steps: int = 0,
+) -> float:
+    """LR schedule supporting cosine warmup, constant LR, or constant-hold-then-cosine."""
+    if lr_schedule == "constant":
+        return float(base_lr)
+    if lr_schedule != "cosine":
+        raise ValueError(f"Unknown lr_schedule: {lr_schedule!r}")
+    if lr_hold_steps > 0:
+        if step < lr_hold_steps:
+            return float(base_lr)
+        progress = min(1.0, float(step - lr_hold_steps) / float(max(max_steps - lr_hold_steps, 1)))
+        return float(base_lr) * (0.05 + 0.95 * 0.5 * (1.0 + math.cos(math.pi * progress)))
+    return cosine_lr(step, warmup_steps, max_steps, base_lr)
+
+
+def parse_polar_weight_schedule(spec: str) -> list[tuple[int, float]]:
+    """Parse piecewise ``'300:0.02,600:1.5,3750:0.25'`` into sorted (end_step, val) pairs."""
+    stages: list[tuple[int, float]] = []
+    prev_end = 0
+    for token in spec.split(","):
+        item = token.strip()
+        if not item:
+            continue
+        if ":" not in item:
+            raise ValueError(f"Invalid schedule segment {item!r}; expected 'end_step:value'.")
+        end_str, val_str = item.split(":", 1)
+        end_step = int(end_str.strip())
+        val = float(val_str.strip())
+        if end_step <= prev_end:
+            raise ValueError(f"Schedule end_steps must be strictly increasing, got {spec!r}.")
+        if not math.isfinite(val) or val < 0.0:
+            raise ValueError(f"Schedule values must be finite and >= 0, got {val!r}.")
+        stages.append((end_step, val))
+        prev_end = end_step
+    if not stages:
+        raise ValueError("Empty polar weight schedule.")
+    return stages
+
+
+def resolve_step_polar_weight(
+    step: int,
+    schedule: list[tuple[int, float]] | None,
+    default_weight: float,
+) -> float:
+    """Return active regularization weight for a 0-indexed training step."""
+    if not schedule:
+        return float(default_weight)
+    for end_step, val in schedule:
+        if step < end_step:
+            return float(val)
+    return float(schedule[-1][1])
+
+
+def compute_schedule_exposure(
+    *,
+    max_steps: int,
+    warmup_steps: int,
+    base_lr: float,
+    lr_schedule: str,
+    lr_hold_steps: int,
+    polar_schedule: list[tuple[int, float]] | None,
+    default_weight: float,
+) -> dict[str, Any]:
+    """Audit exact cumulative nominal and LR-weighted regularization exposure across training."""
+    total_lam = 0.0
+    total_lr_lam = 0.0
+    first_600_lam = 0.0
+    first_600_lr_lam = 0.0
+    stage_boundaries = [end for end, _ in (polar_schedule or []) if end < max_steps]
+    for s in range(max_steps):
+        lr_s = scheduled_lr(
+            s,
+            warmup_steps,
+            max_steps,
+            base_lr,
+            lr_schedule=lr_schedule,
+            lr_hold_steps=lr_hold_steps,
+        )
+        lam_s = resolve_step_polar_weight(s, polar_schedule, default_weight)
+        total_lam += lam_s
+        total_lr_lam += lr_s * lam_s
+        if s < min(600, max_steps):
+            first_600_lam += lam_s
+            first_600_lr_lam += lr_s * lam_s
+    return {
+        "max_steps": int(max_steps),
+        "stage_boundaries": stage_boundaries,
+        "first_600_sum_lambda": total_lam if max_steps <= 600 else first_600_lam,
+        "first_600_sum_lr_lambda": total_lr_lam if max_steps <= 600 else first_600_lr_lam,
+        "total_sum_lambda": total_lam,
+        "total_sum_lr_lambda": total_lr_lam,
+    }
+
+
 def resolve_shard_dirs(memmap_dir: str | None, memmap_dirs: list[str] | None) -> list[Path]:
     """Resolve explicit shard paths, globs, or parent folders containing manifest.json shards."""
     raw_inputs: list[str] = []
@@ -182,6 +283,7 @@ def _measure_latent_grad_norms(
     batch: dict[str, torch.Tensor],
     *,
     use_bf16: bool,
+    lam_override: float | None = None,
 ) -> dict[str, float]:
     """Measure exact ||dL_trans/dz_ctx||_F and unit-weight ||dL_reg/dz_ctx||_F (tiny memory)."""
     was_training = model.training
@@ -220,6 +322,18 @@ def _measure_latent_grad_norms(
                     z_tgt.float(),
                     expert_log_scale=None,
                 )["loss"]
+            elif model.config.transition_loss == "ou_fixed_cov":
+                trans_loss = model.ou_gmm_loss(
+                    pred["expert_means"],
+                    pred["expert_poles"],
+                    pred["expert_weights"],
+                    pred["router_gates"],
+                    model.horizons,
+                    z_tgt.float(),
+                    expert_log_scale=None,
+                    fixed_cov_h=model.get_buffer("fixed_ou_cov_h"),
+                    fixed_chol_h=model.get_buffer("fixed_ou_chol_h"),
+                )["loss"]
             elif model.config.transition_loss == "aw2":
                 trans_loss = model.aw2_loss(
                     z, pred["pred_mean"], pred["pred_log_std"], z_tgt.float()
@@ -239,7 +353,11 @@ def _measure_latent_grad_norms(
     finally:
         if was_training:
             model.train()
-    lam = float(model.config.polar_weight) if model.reg_loss is not None else 0.0
+    lam = (
+        float(lam_override)
+        if lam_override is not None
+        else (float(model.config.polar_weight) if model.reg_loss is not None else 0.0)
+    )
     g_reg_scaled = lam * g_reg_unit
     return {
         "g_trans": g_trans_norm,
@@ -511,6 +629,19 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
     weight_decay = float(raw_cfg["training"]["weight_decay"])
     warmup_steps = min(int(raw_cfg["training"]["warmup_steps"]), max(args.max_steps // 10, 1))
     grad_clip = float(raw_cfg["training"]["grad_clip"])
+    lr_schedule = str(getattr(args, "lr_schedule", "cosine"))
+    lr_hold_steps = int(getattr(args, "lr_hold_steps", 0))
+    ema_warmup_steps = int(getattr(args, "ema_warmup_steps", 250))
+    grad_calib_batches = max(int(getattr(args, "grad_calib_batches", 8)), 1)
+    polar_schedule_spec: str | None = getattr(args, "polar_weight_schedule", None)
+    polar_schedule_mode = str(getattr(args, "polar_schedule_mode", "raw"))
+    validation_only = bool(getattr(args, "validation_only", False))
+
+    if getattr(args, "auto_grad_ratio", None) is not None and polar_schedule_spec is not None:
+        raise ValueError("Use either --auto-grad-ratio or --polar-weight-schedule, not both.")
+    parsed_schedule = (
+        parse_polar_weight_schedule(polar_schedule_spec) if polar_schedule_spec else None
+    )
 
     optimizer = torch.optim.AdamW(
         [p for p in model.parameters() if p.requires_grad],
@@ -526,6 +657,20 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
         tag_extra += f"_zinit{str(args.target_init_norm).replace('.', 'p')}"
     if getattr(args, "auto_grad_ratio", None) is not None:
         tag_extra += f"_gratio{str(args.auto_grad_ratio).replace('.', 'p')}"
+    if polar_schedule_spec is not None:
+        clean_sched = (
+            polar_schedule_spec.replace(":", "at")
+            .replace(",", "_")
+            .replace(".", "p")
+            .replace(" ", "")
+        )
+        tag_extra += f"_psched_{polar_schedule_mode}_{clean_sched}"
+    if lr_schedule != "cosine":
+        tag_extra += f"_lr{lr_schedule}"
+    elif lr_hold_steps > 0:
+        tag_extra += f"_lrhold{lr_hold_steps}"
+    if ema_warmup_steps != 250:
+        tag_extra += f"_emaw{ema_warmup_steps}"
     run_tag = (
         f"{args.preset}_{args.regularizer}_{args.transition_loss}_{args.modality}"
         f"{tag_extra}_seed{args.seed}"
@@ -540,6 +685,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
     best_loss = float("inf")
     prior_elapsed = 0.0
     init_calibration: dict[str, Any] | None = None
+    resolved_schedule: list[tuple[int, float]] | None = parsed_schedule
 
     if args.resume and resume_ckpt.exists():
         if calib_receipt.exists():
@@ -549,6 +695,11 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                     cfg, polar_weight=float(init_calibration["resolved_polar_weight"])
                 )
                 model.config = cfg
+            if "resolved_polar_schedule" in init_calibration:
+                resolved_schedule = [
+                    (int(end_s), float(val))
+                    for end_s, val in init_calibration["resolved_polar_schedule"]
+                ]
         meta = load_verified_checkpoint(
             resume_ckpt,
             model=model,
@@ -576,39 +727,100 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
             print(json.dumps(summary))
             return summary
     else:
-        # Fresh-start calibration strictly on training batches (zero val/test peeking)
-        cal_gen = torch.Generator(device=device).manual_seed(args.seed + 555)
-        cal_bs = min(int(args.batch_size), max(8, train_batcher.valid_origins))
-        if getattr(args, "target_init_norm", None) is not None:
-            cal_batch = train_batcher.sample_batch(cal_bs, generator=cal_gen)
-            z_cal = model.calibrate_last_layer_norm(
-                cal_batch["context_surface"],
-                cal_batch["context_micro"],
-                target_norm=float(args.target_init_norm),
-                surface_mask=cal_batch["surface_mask"],
-                use_bf16=use_bf16,
+        # Fresh-start calibration strictly on training batches inside an isolated RNG fork
+        # so matched seeds share bit-identical weights, global RNG state, and mini-batch streams.
+        needs_cal_batches = (
+            getattr(args, "target_init_norm", None) is not None
+            or cfg.transition_loss == "ou_fixed_cov"
+            or (getattr(args, "auto_grad_ratio", None) is not None and model.reg_loss is not None)
+            or (
+                parsed_schedule is not None
+                and polar_schedule_mode == "gratio"
+                and model.reg_loss is not None
             )
-            init_calibration = {**(init_calibration or {}), "latent_init": z_cal}
-        if getattr(args, "auto_grad_ratio", None) is not None and model.reg_loss is not None:
-            gamma = float(args.auto_grad_ratio)
-            g_tr_vals: list[float] = []
-            g_rg_vals: list[float] = []
-            for _ in range(2):
-                cb = train_batcher.sample_batch(cal_bs, generator=cal_gen)
-                gn = _measure_latent_grad_norms(model, cb, use_bf16=use_bf16)
-                g_tr_vals.append(gn["g_trans"])
-                g_rg_vals.append(gn["g_reg_unit"])
-            mean_gtr = float(sum(g_tr_vals) / len(g_tr_vals))
-            mean_grg = float(sum(g_rg_vals) / len(g_rg_vals))
-            resolved_lam = float(gamma * mean_gtr / max(mean_grg, 1e-12))
-            cfg = dataclasses.replace(cfg, polar_weight=resolved_lam)
-            model.config = cfg
+        )
+        if needs_cal_batches:
+            fork_devices = [device.index or 0] if device.type == "cuda" else []
+            with torch.random.fork_rng(devices=fork_devices):
+                torch.manual_seed(args.seed + 3000)
+                cal_gen = torch.Generator(device=device).manual_seed(args.seed + 555)
+                cal_bs = min(int(args.batch_size), max(8, train_batcher.valid_origins))
+                cal_batches = [
+                    train_batcher.sample_batch(cal_bs, generator=cal_gen)
+                    for _ in range(grad_calib_batches)
+                ]
+                if getattr(args, "target_init_norm", None) is not None:
+                    z_cal = model.calibrate_last_layer_norm_batches(
+                        cal_batches,
+                        target_norm=float(args.target_init_norm),
+                        use_bf16=use_bf16,
+                    )
+                    init_calibration = {**(init_calibration or {}), "latent_init": z_cal}
+                if cfg.transition_loss == "ou_fixed_cov":
+                    cov_cal = model.calibrate_fixed_ou_covariance(cal_batches, use_bf16=use_bf16)
+                    init_calibration = {**(init_calibration or {}), "fixed_ou_cov": cov_cal}
+                if model.reg_loss is not None and (
+                    getattr(args, "auto_grad_ratio", None) is not None
+                    or (parsed_schedule is not None and polar_schedule_mode == "gratio")
+                ):
+                    g_tr_vals: list[float] = []
+                    g_rg_vals: list[float] = []
+                    for cb in cal_batches:
+                        gn = _measure_latent_grad_norms(model, cb, use_bf16=use_bf16)
+                        g_tr_vals.append(gn["g_trans"])
+                        g_rg_vals.append(gn["g_reg_unit"])
+                    mean_gtr = float(sum(g_tr_vals) / len(g_tr_vals))
+                    mean_grg = float(sum(g_rg_vals) / len(g_rg_vals))
+                    scale_0 = mean_gtr / max(mean_grg, 1e-12)
+                    if getattr(args, "auto_grad_ratio", None) is not None:
+                        gamma = float(args.auto_grad_ratio)
+                        resolved_lam = float(gamma * scale_0)
+                        cfg = dataclasses.replace(cfg, polar_weight=resolved_lam)
+                        model.config = cfg
+                        init_calibration = {
+                            **(init_calibration or {}),
+                            "grad_calib_batches": grad_calib_batches,
+                            "target_grad_ratio": gamma,
+                            "step0_g_trans": round(mean_gtr, 6),
+                            "step0_g_reg_unit": round(mean_grg, 6),
+                            "resolved_polar_weight": resolved_lam,
+                        }
+                    elif parsed_schedule is not None:
+                        resolved_schedule = [
+                            (end_s, float(gamma_s * scale_0)) for end_s, gamma_s in parsed_schedule
+                        ]
+                        init_calibration = {
+                            **(init_calibration or {}),
+                            "grad_calib_batches": grad_calib_batches,
+                            "polar_schedule_mode": polar_schedule_mode,
+                            "target_grad_ratio_schedule": [
+                                [end_s, gamma_s] for end_s, gamma_s in parsed_schedule
+                            ],
+                            "step0_g_trans": round(mean_gtr, 6),
+                            "step0_g_reg_unit": round(mean_grg, 6),
+                            "resolved_polar_schedule": [
+                                [end_s, lam_s] for end_s, lam_s in resolved_schedule
+                            ],
+                        }
+                del cal_batches
+        if resolved_schedule is not None:
+            exposure = compute_schedule_exposure(
+                max_steps=int(args.max_steps),
+                warmup_steps=warmup_steps,
+                base_lr=base_lr,
+                lr_schedule=lr_schedule,
+                lr_hold_steps=lr_hold_steps,
+                polar_schedule=resolved_schedule,
+                default_weight=float(cfg.polar_weight),
+            )
             init_calibration = {
                 **(init_calibration or {}),
-                "target_grad_ratio": gamma,
-                "step0_g_trans": round(mean_gtr, 6),
-                "step0_g_reg_unit": round(mean_grg, 6),
-                "resolved_polar_weight": resolved_lam,
+                "polar_schedule_mode": polar_schedule_mode,
+                "resolved_polar_schedule": [[end_s, lam_s] for end_s, lam_s in resolved_schedule],
+                "lr_schedule": lr_schedule,
+                "lr_hold_steps": lr_hold_steps,
+                "ema_warmup_steps": ema_warmup_steps,
+                "exposure_summary": exposure,
             }
         if init_calibration is not None:
             calib_receipt.write_text(json.dumps(init_calibration, indent=2), encoding="utf-8")
@@ -641,9 +853,47 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
         "resident_vram_mb": round(train_batcher.resident_bytes / (1024.0**2), 2),
         "trainable_params": trainable_params,
         "polar_weight": round(float(model.config.polar_weight), 8),
+        "lr_schedule": lr_schedule,
+        "lr_hold_steps": lr_hold_steps,
+        "ema_warmup_steps": ema_warmup_steps,
+        "validation_only": validation_only,
         "init_calibration": init_calibration,
     }
     print(json.dumps(start_banner))
+
+    reg_weight_buf: torch.Tensor | None = (
+        torch.tensor(float(cfg.polar_weight), device=device, dtype=torch.float32)
+        if resolved_schedule is not None
+        else None
+    )
+    boundary_steps: set[int] = set()
+    if resolved_schedule is not None:
+        for end_s, _ in resolved_schedule:
+            if 0 < end_s < args.max_steps:
+                boundary_steps.add(end_s - 1)
+                boundary_steps.add(end_s)
+    grad_probe_steps = {
+        0,
+        24,
+        100,
+        299,
+        300,
+        500,
+        599,
+        600,
+        900,
+        1000,
+        1200,
+        1500,
+        1800,
+        2000,
+        2400,
+        3000,
+        args.max_steps - 1,
+    } | boundary_steps
+    effective_warmup_for_best = (
+        0 if (lr_schedule == "constant" or lr_hold_steps > 0) else warmup_steps
+    )
 
     t_session = time.monotonic()
     last_ckpt_time = t_session
@@ -668,9 +918,20 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                 final_status = "paused_time_budget"
                 break
 
-            lr = cosine_lr(step, warmup_steps, args.max_steps, base_lr)
+            lr = scheduled_lr(
+                step,
+                warmup_steps,
+                args.max_steps,
+                base_lr,
+                lr_schedule=lr_schedule,
+                lr_hold_steps=lr_hold_steps,
+            )
             for pg in optimizer.param_groups:
                 pg["lr"] = lr
+
+            step_lam = resolve_step_polar_weight(step, resolved_schedule, float(cfg.polar_weight))
+            if reg_weight_buf is not None:
+                reg_weight_buf.fill_(step_lam)
 
             batch = train_batcher.sample_batch(args.batch_size, generator=sample_gen)
             optimizer.zero_grad(set_to_none=True)
@@ -686,6 +947,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                         surface_mask=batch["surface_mask"],
                         future_liquidity_targets=batch["future_liquidity_targets"],
                         context_har=batch.get("context_har"),
+                        reg_weight=reg_weight_buf,
                     )
             except Exception as exc:
                 if (
@@ -715,6 +977,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                         surface_mask=batch["surface_mask"],
                         future_liquidity_targets=batch["future_liquidity_targets"],
                         context_har=batch.get("context_har"),
+                        reg_weight=reg_weight_buf,
                     )
 
             out["loss"].backward()
@@ -737,7 +1000,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
 
             consecutive_nan = 0
             optimizer.step()
-            model.update_ema(step=step)
+            model.update_ema(step=step, warmup_steps=ema_warmup_steps)
             last_loss = loss_val
             current_step = step + 1
 
@@ -793,7 +1056,9 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                 }
                 _append_jsonl(metrics_path, val_row)
                 print(json.dumps(val_row))
-                past_warmup = (current_step >= warmup_steps) or (args.max_steps <= warmup_steps)
+                past_warmup = (current_step >= effective_warmup_for_best) or (
+                    args.max_steps <= effective_warmup_for_best
+                )
                 if past_warmup and math.isfinite(val_select) and val_select < best_loss:
                     best_loss = val_select
                     save_atomic_checkpoint(
@@ -808,9 +1073,13 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                         status="best_val",
                     )
 
-            grad_probe_steps = {0, 100, 500, 1000, 2000, 3000, args.max_steps - 1}
             log_cadence = max(args.log_every, 1)
-            if step % log_cadence == 0 or step == args.max_steps - 1:
+            if (
+                step % log_cadence == 0
+                or step == args.max_steps - 1
+                or step in boundary_steps
+                or step in grad_probe_steps
+            ):
                 arb = static_arbitrage_diagnostics(
                     out["w_fut_hat"],
                     model.grid.k_tensor(device=device),
@@ -829,6 +1098,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                 row = {
                     "step": step,
                     "lr": round(lr, 7),
+                    "active_lambda": round(step_lam, 8),
                     "loss": round(loss_val, 5),
                     "trans": round(float(out["transition_loss"].item()), 5),
                     "reg": round(float(out["reg_loss"].item()), 5),
@@ -851,7 +1121,12 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                     row["ou_eig_min"] = round(diag["ou_eig_min"], 6)
                     row["ou_logdet_h"] = round(diag["ou_logdet_h"], 4)
                 if step in grad_probe_steps:
-                    gn = _measure_latent_grad_norms(model, batch, use_bf16=use_bf16)
+                    gn = _measure_latent_grad_norms(
+                        model,
+                        batch,
+                        use_bf16=use_bf16,
+                        lam_override=step_lam if model.reg_loss is not None else 0.0,
+                    )
                     row["g_ratio"] = round(gn["g_ratio"], 5)
                     row["g_trans_z"] = round(gn["g_trans"], 5)
                     row["g_reg_z"] = round(gn["g_reg_scaled"], 5)
@@ -893,7 +1168,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
     )
 
     test_metrics: dict[str, float] | None = None
-    if final_status == "completed" and test_batcher is not None:
+    if final_status == "completed" and test_batcher is not None and not validation_only:
         test_metrics = evaluate_split(
             model,
             test_batcher,
@@ -911,6 +1186,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
         "run_tag": run_tag,
         "next_step": current_step,
         "max_steps": args.max_steps,
+        "validation_only": validation_only,
         "last_loss": round(last_loss, 6) if math.isfinite(last_loss) else None,
         "last_val_loss": (
             round(last_val_loss, 6)
@@ -938,6 +1214,7 @@ def build_parser() -> argparse.ArgumentParser:
         default="polar_reg",
         choices=[
             "polar_reg",
+            "polar_reg_32",
             "polar_radial",
             "polar_angular",
             "polar_naive",
@@ -949,7 +1226,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--transition-loss",
         default="ou_gmm",
-        choices=["ou_gmm", "aw2", "w2", "mse"],
+        choices=["ou_gmm", "ou_fixed_cov", "aw2", "w2", "mse"],
     )
     parser.add_argument(
         "--modality",
@@ -957,6 +1234,17 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["multimodal", "surface_only", "micro_only"],
     )
     parser.add_argument("--polar-weight", type=float, default=None)
+    parser.add_argument(
+        "--polar-weight-schedule",
+        default=None,
+        help="Piecewise 'end_step:val,...' schedule (e.g. '300:0.02,600:1.5,3750:0.25').",
+    )
+    parser.add_argument(
+        "--polar-schedule-mode",
+        default="raw",
+        choices=["raw", "gratio"],
+        help="Interpret --polar-weight-schedule values as raw lambdas or step-0 gradient ratios.",
+    )
     parser.add_argument(
         "--target-init-norm",
         type=float,
@@ -968,6 +1256,35 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=None,
         help="Step-0 calibration setting lambda = gamma * ||dL_trans/dz|| / ||dL_reg/dz||.",
+    )
+    parser.add_argument(
+        "--grad-calib-batches",
+        type=int,
+        default=8,
+        help="Training batches averaged for step-0 norm / covariance / gradient calibration.",
+    )
+    parser.add_argument(
+        "--lr-schedule",
+        default="cosine",
+        choices=["cosine", "constant"],
+        help="LR schedule: standard warmup+cosine or strictly constant base_lr.",
+    )
+    parser.add_argument(
+        "--lr-hold-steps",
+        type=int,
+        default=0,
+        help="Hold base_lr constant on [0, lr_hold_steps) with zero warmup before cosine decay.",
+    )
+    parser.add_argument(
+        "--ema-warmup-steps",
+        type=int,
+        default=250,
+        help="EMA decay warmup steps (set 0 for strictly constant ema_decay from step 0).",
+    )
+    parser.add_argument(
+        "--validation-only",
+        action="store_true",
+        help="Exploratory mode: skip final test-split evaluation while preserving exact splits.",
     )
     parser.add_argument("--surface-head", default="ssvi", choices=["ssvi", "essvi"])
     parser.add_argument("--use-har-context", action="store_true")

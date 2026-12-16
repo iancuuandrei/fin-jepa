@@ -1,0 +1,320 @@
+base_config: configs/navl_aw_jepa_8m.yaml
+primary_name: v3_stab_polar32_gratio030_seed29
+
+paper_data:
+  assets: [BTC, ETH]
+  bars_per_day: 288
+  block_len: 15
+  checkpoint: final
+  months: [2024-01, 2024-02, 2024-03, 2024-04, 2024-05, 2024-06, 2024-07, 2024-08, 2024-09, 2024-10, 2024-11, 2024-12, 2025-01, 2025-02, 2025-03, 2025-04, 2025-05, 2025-06]
+
+# Multi-seed replication queue (seeds 29 & 47) completing the 3-seed {13, 29, 47} paired matrix
+# for the 10 core stability / objective / order / scale comparisons after inspecting the Seed-13 pilot.
+jobs:
+  # --- Seed 29 ---
+  - id: v3_stab_polar32_lam005_seed29
+    preset: base_8m
+    regularizer: polar_reg_32
+    polar_weight: 0.05
+    transition_loss: ou_gmm
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 29
+
+  - id: v3_stab_polar32_gratio005_seed29
+    preset: base_8m
+    regularizer: polar_reg_32
+    polar_weight: 0.05
+    auto_grad_ratio: 0.05
+    grad_calib_batches: 8
+    transition_loss: ou_gmm
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 29
+
+  - id: v3_stab_polar32_gratio030_seed29
+    preset: base_8m
+    regularizer: polar_reg_32
+    polar_weight: 0.05
+    auto_grad_ratio: 0.30
+    grad_calib_batches: 8
+    transition_loss: ou_gmm
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 29
+
+  - id: v3_stab_polar32_low_high_seed29
+    preset: base_8m
+    regularizer: polar_reg_32
+    polar_weight: 0.05
+    polar_schedule_mode: gratio
+    polar_weight_schedule: "300:0.02,600:1.50,3750:0.25"
+    grad_calib_batches: 8
+    lr_schedule: cosine
+    lr_hold_steps: 600
+    ema_warmup_steps: 0
+    transition_loss: ou_gmm
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 29
+
+  - id: v3_stab_polar32_high_low_seed29
+    preset: base_8m
+    regularizer: polar_reg_32
+    polar_weight: 0.05
+    polar_schedule_mode: gratio
+    polar_weight_schedule: "300:1.50,600:0.02,3750:0.25"
+    grad_calib_batches: 8
+    lr_schedule: cosine
+    lr_hold_steps: 600
+    ema_warmup_steps: 0
+    transition_loss: ou_gmm
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 29
+
+  - id: v3_stab_noreg_mse_seed29
+    preset: base_8m
+    regularizer: none
+    polar_weight: 0.0
+    transition_loss: mse
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 29
+
+  - id: v3_stab_polar32_mse_gratio005_seed29
+    preset: base_8m
+    regularizer: polar_reg_32
+    polar_weight: 0.05
+    auto_grad_ratio: 0.05
+    grad_calib_batches: 8
+    transition_loss: mse
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 29
+
+  - id: v3_stab_noreg_ou_fixed_cov_seed29
+    preset: base_8m
+    regularizer: none
+    polar_weight: 0.0
+    grad_calib_batches: 8
+    transition_loss: ou_fixed_cov
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 29
+
+  - id: v3_stab_polar32_ou_fixed_cov_gratio005_seed29
+    preset: base_8m
+    regularizer: polar_reg_32
+    polar_weight: 0.05
+    auto_grad_ratio: 0.05
+    grad_calib_batches: 8
+    transition_loss: ou_fixed_cov
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 29
+
+  - id: v3_stab_polar005_zinit8_seed29
+    preset: base_8m
+    regularizer: polar_reg
+    polar_weight: 0.05
+    target_init_norm: 8.0
+    grad_calib_batches: 8
+    transition_loss: ou_gmm
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 29
+
+  # --- Seed 47 ---
+  - id: v3_stab_polar32_lam005_seed47
+    preset: base_8m
+    regularizer: polar_reg_32
+    polar_weight: 0.05
+    transition_loss: ou_gmm
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 47
+
+  - id: v3_stab_polar32_gratio005_seed47
+    preset: base_8m
+    regularizer: polar_reg_32
+    polar_weight: 0.05
+    auto_grad_ratio: 0.05
+    grad_calib_batches: 8
+    transition_loss: ou_gmm
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 47
+
+  - id: v3_stab_polar32_gratio030_seed47
+    preset: base_8m
+    regularizer: polar_reg_32
+    polar_weight: 0.05
+    auto_grad_ratio: 0.30
+    grad_calib_batches: 8
+    transition_loss: ou_gmm
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 47
+
+  - id: v3_stab_polar32_low_high_seed47
+    preset: base_8m
+    regularizer: polar_reg_32
+    polar_weight: 0.05
+    polar_schedule_mode: gratio
+    polar_weight_schedule: "300:0.02,600:1.50,3750:0.25"
+    grad_calib_batches: 8
+    lr_schedule: cosine
+    lr_hold_steps: 600
+    ema_warmup_steps: 0
+    transition_loss: ou_gmm
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 47
+
+  - id: v3_stab_polar32_high_low_seed47
+    preset: base_8m
+    regularizer: polar_reg_32
+    polar_weight: 0.05
+    polar_schedule_mode: gratio
+    polar_weight_schedule: "300:1.50,600:0.02,3750:0.25"
+    grad_calib_batches: 8
+    lr_schedule: cosine
+    lr_hold_steps: 600
+    ema_warmup_steps: 0
+    transition_loss: ou_gmm
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 47
+
+  - id: v3_stab_noreg_mse_seed47
+    preset: base_8m
+    regularizer: none
+    polar_weight: 0.0
+    transition_loss: mse
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 47
+
+  - id: v3_stab_polar32_mse_gratio005_seed47
+    preset: base_8m
+    regularizer: polar_reg_32
+    polar_weight: 0.05
+    auto_grad_ratio: 0.05
+    grad_calib_batches: 8
+    transition_loss: mse
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 47
+
+  - id: v3_stab_noreg_ou_fixed_cov_seed47
+    preset: base_8m
+    regularizer: none
+    polar_weight: 0.0
+    grad_calib_batches: 8
+    transition_loss: ou_fixed_cov
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 47
+
+  - id: v3_stab_polar32_ou_fixed_cov_gratio005_seed47
+    preset: base_8m
+    regularizer: polar_reg_32
+    polar_weight: 0.05
+    auto_grad_ratio: 0.05
+    grad_calib_batches: 8
+    transition_loss: ou_fixed_cov
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 47
+
+  - id: v3_stab_polar005_zinit8_seed47
+    preset: base_8m
+    regularizer: polar_reg
+    polar_weight: 0.05
+    target_init_norm: 8.0
+    grad_calib_batches: 8
+    transition_loss: ou_gmm
+    modality: multimodal
+    surface_head: essvi
+    use_har_context: true
+    use_surface_anchor: true
+    batch_size: 1024
+    max_steps: 3750
+    seed: 47

@@ -126,6 +126,7 @@ def run_supervisor(
     bootstrap_reps: int = 10_000,
     max_eval_windows: int = 2048,
     surface_plan: str = "reference",
+    validation_only: bool = False,
 ) -> dict[str, Any]:
     if surface_plan not in SURFACE_PLANS:
         raise ValueError(f"Unknown surface plan: {surface_plan}")
@@ -153,7 +154,7 @@ def run_supervisor(
         "config": yaml.safe_load(Path(base_config).read_text(encoding="utf-8")),
         "splits": [val_fraction, test_fraction, purge_bars, eval_every],
         "shards": [dataclasses.asdict(m) for m in manifests],
-        "evaluation": [prefer_final, bootstrap_reps, max_eval_windows],
+        "evaluation": [prefer_final, bootstrap_reps, max_eval_windows, bool(validation_only)],
     }
     receipt = root / "sweep.json"
     if receipt.exists():
@@ -235,10 +236,25 @@ def run_supervisor(
             ]
             if "polar_weight" in job:
                 cli_args += ["--polar-weight", str(float(job["polar_weight"]))]
-            if "target_init_norm" in job and job["target_init_norm"] is not None:
-                cli_args += ["--target-init-norm", str(float(job["target_init_norm"]))]
-            if "auto_grad_ratio" in job and job["auto_grad_ratio"] is not None:
-                cli_args += ["--auto-grad-ratio", str(float(job["auto_grad_ratio"]))]
+            if not is_baseline:
+                if "target_init_norm" in job and job["target_init_norm"] is not None:
+                    cli_args += ["--target-init-norm", str(float(job["target_init_norm"]))]
+                if "auto_grad_ratio" in job and job["auto_grad_ratio"] is not None:
+                    cli_args += ["--auto-grad-ratio", str(float(job["auto_grad_ratio"]))]
+                if "grad_calib_batches" in job and job["grad_calib_batches"] is not None:
+                    cli_args += ["--grad-calib-batches", str(int(job["grad_calib_batches"]))]
+                if "polar_weight_schedule" in job and job["polar_weight_schedule"] is not None:
+                    cli_args += ["--polar-weight-schedule", str(job["polar_weight_schedule"])]
+                if "polar_schedule_mode" in job and job["polar_schedule_mode"] is not None:
+                    cli_args += ["--polar-schedule-mode", str(job["polar_schedule_mode"])]
+                if "lr_schedule" in job and job["lr_schedule"] is not None:
+                    cli_args += ["--lr-schedule", str(job["lr_schedule"])]
+                if "lr_hold_steps" in job and job["lr_hold_steps"] is not None:
+                    cli_args += ["--lr-hold-steps", str(int(job["lr_hold_steps"]))]
+                if "ema_warmup_steps" in job and job["ema_warmup_steps"] is not None:
+                    cli_args += ["--ema-warmup-steps", str(int(job["ema_warmup_steps"]))]
+            if validation_only or bool(job.get("validation_only", False)):
+                cli_args.append("--validation-only")
             if "surface_head" in job:
                 cli_args += ["--surface-head", str(job["surface_head"])]
             if bool(job.get("use_har_context", False)):
@@ -322,11 +338,21 @@ def run_supervisor(
                 str(bench_out),
             ]
             if "paper_data" in queue_cfg:
-                eval_args += [
-                    "--strict-paper",
-                    "--block-len",
-                    str(queue_cfg["paper_data"]["block_len"]),
-                ]
+                if validation_only:
+                    eval_args += [
+                        "--eval-split",
+                        "val",
+                        "--block-len",
+                        str(queue_cfg["paper_data"]["block_len"]),
+                    ]
+                else:
+                    eval_args += [
+                        "--strict-paper",
+                        "--block-len",
+                        str(queue_cfg["paper_data"]["block_len"]),
+                    ]
+            elif validation_only:
+                eval_args += ["--eval-split", "val"]
             if queue_cfg.get("primary_name"):
                 eval_args += ["--primary-name", str(queue_cfg["primary_name"])]
             if prefer_final:
@@ -386,6 +412,11 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--max-eval-windows", type=int, default=2048)
     parser.add_argument("--cpu", action="store_true")
     parser.add_argument("--no-compile", action="store_true")
+    parser.add_argument(
+        "--validation-only",
+        action="store_true",
+        help="Exploratory mode: never evaluate on held-out test during training or benchmark.",
+    )
     parser.add_argument("--surface-plan", choices=list(SURFACE_PLANS), default="reference")
     args = parser.parse_args(argv)
     report = run_supervisor(
@@ -406,6 +437,7 @@ def main(argv: list[str] | None = None) -> None:
         prefer_final=bool(args.prefer_final),
         bootstrap_reps=int(args.bootstrap_reps),
         max_eval_windows=int(args.max_eval_windows),
+        validation_only=bool(args.validation_only),
     )
     if report["failed"]:
         raise SystemExit(1)

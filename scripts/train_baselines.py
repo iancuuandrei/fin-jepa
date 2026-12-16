@@ -649,7 +649,11 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
     )
 
     test_m: dict[str, float] | None = None
-    if final_status == "completed" and test_batcher is not None:
+    if (
+        final_status == "completed"
+        and test_batcher is not None
+        and not getattr(args, "validation_only", False)
+    ):
         test_m = _evaluate_split(
             model,
             test_batcher,
@@ -740,6 +744,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-minutes", type=float, default=None)
     parser.add_argument("--session-steps", type=int, default=None)
     parser.add_argument("--max-consecutive-nan", type=int, default=5)
+    parser.add_argument("--validation-only", action="store_true")
     parser.add_argument("--preflight", action="store_true")
     parser.add_argument("--cpu", action="store_true")
     parser.add_argument("--no-compile", action="store_true")

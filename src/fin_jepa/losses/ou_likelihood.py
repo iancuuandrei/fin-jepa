@@ -140,6 +140,8 @@ class CoupledOUMixtureLoss(nn.Module):
         target_z: Tensor,
         *,
         expert_log_scale: Tensor | None = None,
+        fixed_cov_h: Tensor | None = None,
+        fixed_chol_h: Tensor | None = None,
     ) -> dict[str, Tensor]:
         """Evaluate exact joint multi-horizon mixture negative log-likelihood.
 
@@ -151,6 +153,8 @@ class CoupledOUMixtureLoss(nn.Module):
             horizons: ``(H,)`` positive forecast horizons.
             target_z: ``(B, H, D)`` stop-gradient target latents.
             expert_log_scale: optional ``(B, E, D)`` per-coordinate log-scale around unit variance.
+            fixed_cov_h: optional frozen ``(H, H)`` SPD temporal covariance control.
+            fixed_chol_h: optional Cholesky factor matching ``fixed_cov_h``.
         """
         with torch.autocast(device_type=expert_means.device.type, enabled=False):
             mu = expert_means.float()  # (B, E, H, D)
@@ -158,11 +162,22 @@ class CoupledOUMixtureLoss(nn.Module):
             gates = router_gates.float()  # (B, E)
             b, e_cnt, n_h, d = mu.shape
 
-            # Exact H x H SPD conditional correlation/covariance per (B, E) from Laplace kernel
-            cov_h = coupled_ou_conditional_cov(
-                expert_poles, expert_weights, horizons, jitter=self.jitter
-            )  # (B, E, H, H)
-            chol_h = torch.linalg.cholesky(cov_h)  # (B, E, H, H)
+            # Exact H x H SPD conditional correlation/covariance per (B, E) from Laplace kernel,
+            # or a frozen step-0 temporal covariance control when fixed_cov_h is supplied.
+            if fixed_cov_h is not None:
+                cov_base = fixed_cov_h.detach().to(device=mu.device, dtype=torch.float32)
+                chol_base = (
+                    fixed_chol_h.detach().to(device=mu.device, dtype=torch.float32)
+                    if fixed_chol_h is not None
+                    else torch.linalg.cholesky(cov_base)
+                )
+                cov_h = cov_base.view(1, 1, n_h, n_h).expand(b, e_cnt, n_h, n_h)
+                chol_h = chol_base.view(1, 1, n_h, n_h).expand(b, e_cnt, n_h, n_h)
+            else:
+                cov_h = coupled_ou_conditional_cov(
+                    expert_poles, expert_weights, horizons, jitter=self.jitter
+                )  # (B, E, H, H)
+                chol_h = torch.linalg.cholesky(cov_h)  # (B, E, H, H)
 
             # Optional per-coordinate scale multiplier (defaults to exact unit variance 1.0)
             if expert_log_scale is not None:
