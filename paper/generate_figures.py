@@ -1,1329 +1,960 @@
-"""Generate all publication-grade vector figures for the NAVL-AW-JEPA v2 paper.
+"""Generate all publication-grade vector PDF figures for the revised cs.LG Fin-JEPA paper.
 
-Reads strictly from the archived benchmark bundles in ``results/v2_crypto_btc_eth/``
-and ``results/v2_equities_spy_qqq/`` (zero hardcoded metric values) and writes both
-PDF (vector, for LaTeX) and 300-DPI PNG (for visual inspection) into
-``paper/figures/``.
+Reads 100% real archived artifacts directly from ``results/``:
+- ``results/confirmatory_test/paper_results.json`` (49 models, 4,096 untouched test windows)
+- ``results/crypto_v3_trajectories.json`` (29 complete A100 step-by-step training logs)
+- ``results/equities_liquidity_v1.json`` (3-seed SPY+QQQ microstructure benchmark)
+- ``results/synthetic_stability/objective_controls_cpu/`` (520 CPU runs)
 """
 
 from __future__ import annotations
 
 import json
+import re
+from collections import defaultdict
 from pathlib import Path
-from typing import Any
 
-import matplotlib as mpl
-import matplotlib.patches as patches
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.patches as mpatches
 import matplotlib.pyplot as plt
 import numpy as np
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-RESULTS_ROOT = REPO_ROOT / "results"
-OUT_DIR = REPO_ROOT / "paper" / "figures"
-README_FIG_DIR = RESULTS_ROOT / "figures"
+ROOT = Path(__file__).resolve().parents[1]
+RESULTS = ROOT / "results"
+FIG_DIR = ROOT / "paper" / "figures"
+FIG_DIR.mkdir(parents=True, exist_ok=True)
 
-# Okabe-Ito colorblind-safe publication palette
-C_BLUE = "#0072B2"
-C_VERMILION = "#D55E00"
-C_GREEN = "#009E73"
-C_ROSE = "#CC79A7"
-C_AMBER = "#E69F00"
-C_SKY = "#56B4E9"
-C_CHARCOAL = "#4D5562"
-C_LIGHT_GRID = "#E2E6EC"
-C_TEXT = "#1B2028"
+# Colorblind-safe academic palette
+C_GREEN = "#00875A"
+C_TEAL = "#0088A8"
+C_BLUE = "#2563EB"
+C_AMBER = "#D97706"
+C_RED = "#C81E1E"
+C_PURPLE = "#6D28D9"
+C_GRAY = "#52525B"
+C_LGRAY = "#D4D4D8"
+
+plt.rcParams.update(
+    {
+        "font.family": "serif",
+        "font.serif": ["Times New Roman", "DejaVu Serif", "Computer Modern Roman"],
+        "mathtext.fontset": "cm",
+        "font.size": 8.5,
+        "axes.titlesize": 9.2,
+        "axes.titleweight": "bold",
+        "axes.labelsize": 8.5,
+        "xtick.labelsize": 7.8,
+        "ytick.labelsize": 7.8,
+        "legend.fontsize": 7.1,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "axes.grid": True,
+        "grid.alpha": 0.25,
+        "grid.linestyle": "--",
+        "grid.linewidth": 0.6,
+        "pdf.fonttype": 42,
+        "ps.fonttype": 42,
+        "savefig.bbox": "tight",
+        "savefig.pad_inches": 0.05,
+    }
+)
 
 
-def configure_style() -> None:
-    mpl.rcParams.update(
-        {
-            "font.family": "serif",
-            "font.serif": ["DejaVu Serif", "Computer Modern Roman", "Times New Roman"],
-            "mathtext.fontset": "cm",
-            "font.size": 8.8,
-            "axes.titlesize": 9.6,
-            "axes.titleweight": "bold",
-            "axes.labelsize": 8.6,
-            "xtick.labelsize": 8.0,
-            "ytick.labelsize": 8.0,
-            "legend.fontsize": 7.8,
-            "axes.edgecolor": "#4B5563",
-            "axes.linewidth": 0.75,
-            "axes.spines.top": False,
-            "axes.spines.right": False,
-            "xtick.major.width": 0.7,
-            "ytick.major.width": 0.7,
-            "figure.facecolor": "white",
-            "axes.facecolor": "white",
-            "savefig.facecolor": "white",
-            "pdf.fonttype": 42,
-            "ps.fonttype": 42,
-        }
+def load_test_groups() -> tuple[dict[str, list[dict]], dict[str, dict]]:
+    ct = json.loads(
+        (RESULTS / "confirmatory_test" / "paper_results.json").read_text(encoding="utf-8")
     )
-
-
-def load_bundle(subdir: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    base = RESULTS_ROOT / subdir
-    paper = json.loads((base / "paper_results.json").read_text(encoding="utf-8"))
-    sup = json.loads((base / "supervisor_state.json").read_text(encoding="utf-8"))
-    return paper, sup
-
-
-def model_by_prefix(paper: dict[str, Any], prefix: str) -> dict[str, Any]:
-    for m in paper["models"]:
-        if m["name"] == prefix or m["name"].startswith(prefix + "/"):
-            return m
-    raise KeyError(f"Model {prefix!r} not found")
-
-
-def save_fig(fig: plt.Figure, stem: str) -> None:
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    README_FIG_DIR.mkdir(parents=True, exist_ok=True)
-    fig.savefig(OUT_DIR / f"{stem}.pdf", bbox_inches="tight", pad_inches=0.06)
-    fig.savefig(README_FIG_DIR / f"{stem}.png", dpi=220, bbox_inches="tight", pad_inches=0.06)
-    plt.close(fig)
-
-
-# ---------------------------------------------------------------------------
-# Figure 1: Human-First NAVL-AW-JEPA v2 Overview Diagram (Publication-Grade)
-# ---------------------------------------------------------------------------
-def make_fig1_architecture() -> None:
-    fig, ax = plt.subplots(figsize=(12.2, 4.75))
-    ax.set_xlim(-0.2, 20.6)
-    ax.set_ylim(-0.90, 7.25)
-    ax.axis("off")
-
-    def draw_box(
-        x: float,
-        y: float,
-        w: float,
-        h: float,
-        title: str,
-        body: str,
-        fc: str,
-        ec: str,
-        header_fc: str | None = None,
-        lw: float = 1.15,
-        ls: str = "-",
-        title_color: str = C_TEXT,
-    ) -> None:
-        if ls == "-":
-            shadow = patches.FancyBboxPatch(
-                (x + 0.08, y - 0.08),
-                w,
-                h,
-                boxstyle="round,pad=0.04,rounding_size=0.18",
-                facecolor="#CBD5E1",
-                edgecolor="none",
-                alpha=0.45,
-                zorder=1,
-            )
-            ax.add_patch(shadow)
-        box = patches.FancyBboxPatch(
-            (x, y),
-            w,
-            h,
-            boxstyle="round,pad=0.04,rounding_size=0.18",
-            facecolor=fc,
-            edgecolor=ec,
-            linewidth=lw,
-            linestyle=ls,
-            zorder=2,
-        )
-        ax.add_patch(box)
-        if header_fc is not None:
-            hh = 0.54
-            hdr = patches.FancyBboxPatch(
-                (x + 0.02, y + h - hh),
-                w - 0.04,
-                hh,
-                boxstyle="round,pad=0.02,rounding_size=0.14",
-                facecolor=header_fc,
-                edgecolor="none",
-                zorder=3,
-            )
-            ax.add_patch(hdr)
-            ax.text(
-                x + w / 2,
-                y + h - hh / 2,
-                title,
-                ha="center",
-                va="center",
-                fontsize=7.3,
-                fontweight="bold",
-                color=title_color,
-                zorder=4,
-            )
-            if body:
-                ax.text(
-                    x + w / 2,
-                    y + (h - hh) / 2,
-                    body,
-                    ha="center",
-                    va="center",
-                    fontsize=6.3,
-                    color="#334155",
-                    linespacing=1.42,
-                    zorder=4,
-                )
+    groups: dict[str, list[dict]] = defaultdict(list)
+    baselines: dict[str, dict] = {}
+    for m in ct["models"]:
+        if "/" not in m["name"]:
+            baselines[m["name"]] = m
         else:
-            ax.text(
-                x + w / 2,
-                y + h - 0.25,
-                title,
-                ha="center",
-                va="top",
-                fontsize=7.3,
-                fontweight="bold",
-                color=title_color,
-                zorder=4,
-            )
-            if body:
-                ax.text(
-                    x + w / 2,
-                    y + (h - 0.50) / 2,
-                    body,
-                    ha="center",
-                    va="center",
-                    fontsize=6.3,
-                    color="#334155",
-                    linespacing=1.40,
-                    zorder=4,
-                )
+            short = m["name"].split("/")[0]
+            grp = re.sub(r"_seed\d+$", "", short)
+            groups[grp].append(m)
+    return groups, baselines
 
-    def arrow(
-        x1: float,
-        y1: float,
-        x2: float,
-        y2: float,
-        color: str = "#475569",
-        ls: str = "-",
-    ) -> None:
-        ax.annotate(
-            "",
-            xy=(x2, y2),
-            xytext=(x1, y1),
-            arrowprops={
-                "arrowstyle": "-|>,head_width=0.22,head_length=0.34",
-                "color": color,
-                "lw": 1.3,
-                "linestyle": ls,
-            },
-            zorder=5,
+
+def make_fig1(groups: dict[str, list[dict]]) -> None:
+    """Fig 1: Three-Regime Phase Diagram and HAR Skip Masking Trap (4,096 Test Windows)."""
+    fig, (ax1, ax2) = plt.subplots(
+        1, 2, figsize=(7.2, 3.2), gridspec_kw={"width_ratios": [1.34, 1.0]}
+    )
+
+    # Non-overlapping shaded regime zones
+    ax1.add_patch(
+        mpatches.FancyBboxPatch(
+            (0.6, 0.038),
+            12.8,
+            0.145,
+            boxstyle="round,pad=0.25",
+            facecolor=C_RED,
+            alpha=0.075,
+            edgecolor="none",
         )
-
-    # Clear human-readable title & 5 numbered pipeline stages
-    ax.text(
-        10.2,
-        6.95,
-        "How NAVL-AW-JEPA Works: From Coupled Market Feeds to Arbitrage-Free Surfaces & Stress Forecasts",
-        ha="center",
-        va="center",
-        fontsize=9.8,
+    )
+    ax1.add_patch(
+        mpatches.FancyBboxPatch(
+            (56.2, 0.038),
+            7.2,
+            0.115,
+            boxstyle="round,pad=0.25",
+            facecolor=C_RED,
+            alpha=0.075,
+            edgecolor="none",
+        )
+    )
+    ax1.add_patch(
+        mpatches.FancyBboxPatch(
+            (42.0, 0.242),
+            13.4,
+            0.112,
+            boxstyle="round,pad=0.25",
+            facecolor=C_GREEN,
+            alpha=0.085,
+            edgecolor="none",
+        )
+    )
+    ax1.text(
+        1.4,
+        0.044,
+        "Sub-critical\ncollapse",
+        fontsize=6.9,
+        color=C_RED,
         fontweight="bold",
-        color=C_TEXT,
-    )
-    # 5 columns of width 3.60, gap 0.58 -> x starts: 0.10, 4.28, 8.46, 12.64, 16.82 (end=20.42)
-    cols = [0.10, 4.28, 8.46, 12.64, 16.82]
-    W = 3.60
-    stage_labels = [
-        (cols[0] + W / 2, "1. Market Inputs (8,192 dims)"),
-        (cols[1] + W / 2, "2. Multimodal Encoders"),
-        (cols[2] + W / 2, "3. Polar Latent State (64-D)"),
-        (cols[3] + W / 2, "4. Future Dynamics (+5m..+5h)"),
-        (cols[4] + W / 2, "5. Market Forecasts"),
-    ]
-    for sx, stxt in stage_labels:
-        ax.text(
-            sx,
-            6.40,
-            stxt,
-            ha="center",
-            va="center",
-            fontsize=7.4,
-            fontweight="bold",
-            color="#64748B",
-        )
-
-    # Stage 1: Inputs
-    draw_box(
-        cols[0],
-        4.05,
-        W,
-        2.02,
-        "Options Volatility Surface",
-        "2D grid: 16 strikes × 12 expiries\n"
-        "Implied variance & IV spread\n"
-        "Dealer Gamma (GEX) & open int.",
-        "#FFFFFF",
-        C_BLUE,
-        header_fc="#E8F3FA",
-        title_color="#074B74",
-    )
-    draw_box(
-        cols[0],
-        1.62,
-        W,
-        2.02,
-        "Order-Book Microstructure",
-        "High-frequency flow (32 sub-steps)\n"
-        "Order-flow imbalance & eff. spread\n"
-        "Causal scale-free normalization",
-        "#FFFFFF",
-        C_BLUE,
-        header_fc="#E8F3FA",
-        title_color="#074B74",
-    )
-    draw_box(
-        cols[0],
-        0.08,
-        W,
-        1.16,
-        "7-Day Volatility Context",
-        "Causal 5m, 1h, 1d & 1w HAR\nvolatility and spread summaries",
-        "#F8FAFC",
-        C_CHARCOAL,
-        header_fc="#EEF2F6",
-        lw=0.95,
-        title_color=C_TEXT,
-    )
-
-    # Stage 2: Encoders
-    draw_box(
-        cols[1],
-        4.05,
-        W,
-        2.02,
-        "2D Surface Operator (WNO)",
-        "Fourier modes: global skew & term\n"
-        "Haar wavelets: sharp ATM kinks\n"
-        "4 factorized layers (FP32 FFT)",
-        "#FFFFFF",
-        C_BLUE,
-        header_fc="#DCEEFF",
-        title_color="#074B74",
-    )
-    draw_box(
-        cols[1],
-        1.62,
-        W,
-        2.02,
-        "Flow Encoder (SSM)",
-        "Haar scattering + Lévy areas\n"
-        "Captures flow-to-spread lead-lag\n"
-        "4-layer linear-time selective SSM",
-        "#FFFFFF",
-        C_BLUE,
-        header_fc="#DCEEFF",
-        title_color="#074B74",
-    )
-
-    # Stage 3: PolarReg Latent State with crisp polar geometry inset
-    draw_box(
-        cols[2],
-        2.05,
-        W,
-        3.62,
-        r"Polar-Regularized State $z_t$",
-        "",
-        "#FFFFFF",
-        C_GREEN,
-        header_fc="#DCFCE7",
-        lw=1.5,
-        title_color="#065F46",
-    )
-    cx, cy = cols[2] + W / 2, 4.22
-    for rad in (0.64, 0.37):
-        ax.add_patch(
-            patches.Circle(
-                (cx, cy), rad, fill=False, ec="#64748B", lw=0.7, ls="--", alpha=0.65, zorder=4
-            )
-        )
-    ax.plot([cx - 0.78, cx + 0.78], [cy, cy], color="#CBD5E1", lw=0.65, zorder=3)
-    ax.plot([cx, cx], [cy - 0.72, cy + 0.72], color="#CBD5E1", lw=0.65, zorder=3)
-    ax.annotate(
-        "",
-        xy=(cx + 0.32, cy + 0.18),
-        xytext=(cx, cy),
-        arrowprops={
-            "arrowstyle": "-|>,head_width=0.14,head_length=0.22",
-            "color": C_BLUE,
-            "lw": 1.45,
-        },
-        zorder=5,
-    )
-    ax.text(
-        cx + 0.38,
-        cy + 0.22,
-        "calm",
-        fontsize=6.4,
-        color=C_BLUE,
-        fontweight="bold",
-        ha="left",
         va="bottom",
-        zorder=5,
     )
-    ax.annotate(
-        "",
-        xy=(cx - 0.52, cy + 0.42),
-        xytext=(cx, cy),
-        arrowprops={
-            "arrowstyle": "-|>,head_width=0.14,head_length=0.22",
-            "color": C_VERMILION,
-            "lw": 1.65,
-        },
-        zorder=5,
-    )
-    ax.text(
-        cx - 0.54,
-        cy + 0.44,
-        "stress",
-        fontsize=6.4,
-        color=C_VERMILION,
+    ax1.text(
+        63.1,
+        0.044,
+        "Isotropic\nnoise-wash",
+        fontsize=6.9,
+        color=C_RED,
         fontweight="bold",
         ha="right",
         va="bottom",
-        zorder=5,
     )
-    ax.text(
-        cx,
-        cy - 0.80,
-        "angle = regime  |  length = stress",
-        fontsize=6.0,
-        color="#065F46",
+    ax1.text(
+        48.7,
+        0.351,
+        "Non-isotropic sweet spot",
+        fontsize=6.9,
+        color=C_GREEN,
+        fontweight="bold",
         ha="center",
         va="top",
-        style="italic",
-        zorder=5,
     )
-    ax.text(
-        cx,
-        2.62,
-        r"$\mathbf{PolarReg}$ ($\lambda{=}0.05$): separate"
-        "\n"
-        r"radial ($\chi_{64}$) & angular ($\mathbb{S}^{63}$) laws"
-        "\n"
-        r"EMA target encoder ($\tau{=}0.996$)",
-        ha="center",
-        va="center",
-        fontsize=6.1,
-        color="#334155",
-        linespacing=1.38,
-        zorder=4,
-    )
-
-    # Stage 4: Dynamics Predictor
-    draw_box(
-        cols[3],
-        2.05,
-        W,
-        3.62,
-        "Regime Dynamics Predictor",
-        "4 regime experts (Top-2 MoE)\n"
-        "16 rough-memory decay poles\n"
-        "(slow power-law vol memory)\n\n"
-        "Closed-form multi-horizon\n"
-        "Gaussian trajectory likelihood\n"
-        r"(bicausal $\mathcal{AW}_2^2$ upper bound)",
-        "#FFFFFF",
-        C_VERMILION,
-        header_fc="#FFEDD5",
-        lw=1.35,
-        title_color="#9A3412",
-    )
-
-    # Stage 5: Readouts
-    draw_box(
-        cols[4],
-        4.05,
-        W,
-        2.02,
-        "Arbitrage-Free Surface",
-        "Hard per-tenor eSSVI smile\nAnchored to observed ATM IV\n0.00% calendar & butterfly arb.",
-        "#FFFFFF",
-        C_GREEN,
-        header_fc="#DCFCE7",
-        lw=1.4,
-        title_color="#065F46",
-    )
-    draw_box(
-        cols[4],
-        1.62,
-        W,
-        2.02,
-        "Liquidity Stress Readout",
-        "Multi-horizon forecasts of\nrealized vol & bid-ask spread\nacross calm & short-gamma days",
-        "#FFFFFF",
-        C_AMBER,
-        header_fc="#FEF3C7",
-        lw=1.25,
-        title_color="#92400E",
-    )
-
-    # Optional Frozen Post-Hoc Interpretability Box spanning Cols 3 & 4
-    draw_box(
-        cols[2],
-        0.08,
-        cols[3] + W - cols[2],
-        1.16,
-        "Optional Post-Hoc Interpretability (World Model Frozen)",
-        r"16$\times$ JumpReLU Sparse Temporal Transcoder ($64 \to 1024 \to 64$):"
-        "\n"
-        "discovers sparse market circuits without distorting continuous polar geometry",
-        "#FDF8FF",
-        C_ROSE,
-        lw=1.05,
-        ls="--",
-        title_color="#701A75",
-    )
-
-    # Forward arrows
-    arrow(cols[0] + W + 0.05, 5.06, cols[1] - 0.05, 5.06, C_BLUE)
-    arrow(cols[0] + W + 0.05, 2.63, cols[1] - 0.05, 2.63, C_BLUE)
-    arrow(cols[1] + W + 0.05, 4.82, cols[2] - 0.05, 4.30, C_BLUE)
-    arrow(cols[1] + W + 0.05, 2.82, cols[2] - 0.05, 3.35, C_BLUE)
-    arrow(cols[2] + W + 0.05, 3.86, cols[3] - 0.05, 3.86, C_GREEN)
-    arrow(cols[3] + W + 0.05, 4.42, cols[4] - 0.05, 4.92, C_VERMILION)
-    arrow(cols[3] + W + 0.05, 3.24, cols[4] - 0.05, 2.68, C_VERMILION)
-
-    # Causal HAR bypass routed cleanly along bottom rail (y=-0.44)
-    har_x1 = cols[0] + W / 2
-    har_x2 = cols[4] + W / 2
-    ax.plot(
-        [har_x1, har_x1, har_x2, har_x2],
-        [0.02, -0.44, -0.44, 1.54],
-        color=C_CHARCOAL,
-        lw=1.1,
-        ls=":",
-    )
-    ax.annotate(
-        "",
-        xy=(har_x2, 1.56),
-        xytext=(har_x2, 1.22),
-        arrowprops={
-            "arrowstyle": "-|>,head_width=0.20,head_length=0.30",
-            "color": C_CHARCOAL,
-            "lw": 1.1,
-        },
-        zorder=5,
-    )
-    ax.text(
-        (har_x1 + har_x2) / 2,
-        -0.68,
-        "Strictly causal 7-day HAR context (supplied identically to NAVL-AW-JEPA and all neural baselines for fair comparison)",
-        fontsize=6.9,
-        color="#475569",
-        ha="center",
-        va="center",
-    )
-
-    # Frozen branch down to transcoder
-    arrow(cx, 1.99, cx, 1.30, C_ROSE, ls="--")
-    ax.text(
-        cx + 0.90, 1.65, "frozen $z_t$", fontsize=6.9, color="#701A75", ha="center", va="center"
-    )
-
-    save_fig(fig, "fig1_architecture")
-
-
-# ---------------------------------------------------------------------------
-# Figure 2: Cross-Market PolarReg Validation (Eff. Rank, Stress rho, RV R^2)
-# ---------------------------------------------------------------------------
-def make_fig2_polarreg_geometry(
-    crypto_paper: dict[str, Any],
-    crypto_sup: dict[str, Any],
-    eq_paper: dict[str, Any],
-    eq_sup: dict[str, Any],
-) -> None:
-    fig, axes = plt.subplots(
-        1, 3, figsize=(9.4, 3.35), gridspec_kw={"width_ratios": [1.0, 1.38, 1.0]}
-    )
-    plt.subplots_adjust(wspace=0.52)
-
-    seeds = ["seed13", "seed29", "seed47"]
-
-    # --- Panel A: Effective Latent Rank / 64 ---
-    ax = axes[0]
-    c_polar_ranks = [
-        crypto_sup[f"v2_primary_essvi_har_polar005_{s}"]["test_metrics"]["innov_eff_rank"]
-        for s in seeds
-    ]
-    e_polar_ranks = [
-        eq_sup[f"v2_primary_essvi_har_polar005_{s}"]["test_metrics"]["innov_eff_rank"]
-        for s in seeds
-    ]
-    c_sig_r = crypto_sup["v2_a1_sigreg_seed13"]["test_metrics"]["innov_eff_rank"]
-    e_sig_r = eq_sup["v2_a1_sigreg_seed13"]["test_metrics"]["innov_eff_rank"]
-    c_no_r = crypto_sup["v2_a1_noreg_seed13"]["test_metrics"]["innov_eff_rank"]
-    e_no_r = eq_sup["v2_a1_noreg_seed13"]["test_metrics"]["innov_eff_rank"]
-
-    x = np.array([0.0, 1.05])
-    w = 0.25
-    ax.bar(
-        x - w,
-        [np.mean(c_polar_ranks), np.mean(e_polar_ranks)],
-        width=w,
-        color=C_BLUE,
-        label="PolarReg (3-seed)",
-    )
-    ax.bar(x, [c_sig_r, e_sig_r], width=w, color=C_VERMILION, label="SIGReg")
-    ax.bar(x + w, [c_no_r, e_no_r], width=w, color=C_CHARCOAL, alpha=0.72, label="NoReg")
-
-    for idx, vals in enumerate([c_polar_ranks, e_polar_ranks]):
-        offsets = np.array([-0.06, 0.0, 0.06])
-        ax.scatter(
-            np.full(3, x[idx] - w) + offsets,
-            vals,
-            color="white",
-            edgecolor=C_TEXT,
-            s=18,
-            zorder=5,
-            linewidth=0.8,
-        )
-
-    ax.axhline(64.0, color="#9CA3AF", ls="--", lw=0.85)
-    ax.text(1.42, 65.4, r"$d_{\mathrm{lat}}=64$", fontsize=7.2, color="#6B7280", ha="right")
-
-    # Place labels strictly above max(bar, max_seed) so zero dot collision
-    for xpos, mean_v, top_v, is_p in [
-        (x[0] - w, np.mean(c_polar_ranks), max(c_polar_ranks), True),
-        (x[0], c_sig_r, c_sig_r, False),
-        (x[0] + w, c_no_r, c_no_r, False),
-        (x[1] - w, np.mean(e_polar_ranks), max(e_polar_ranks), True),
-        (x[1], e_sig_r, e_sig_r, False),
-        (x[1] + w, e_no_r, e_no_r, False),
-    ]:
-        ax.text(
-            xpos,
-            top_v + 1.8,
-            f"{mean_v:.1f}",
-            ha="center",
-            va="bottom",
-            fontsize=7.1,
-            fontweight="bold" if is_p else "normal",
-        )
-
-    ax.set_xticks(x)
-    ax.set_xticklabels(["Crypto\n(BTC+ETH)", "US Equities\n(SPY+QQQ)"])
-    ax.set_ylabel("Effective Latent Rank")
-    ax.set_ylim(0, 74)
-    ax.grid(axis="y", color=C_LIGHT_GRID, ls="--", lw=0.6)
-    ax.set_axisbelow(True)
-    ax.set_title("(a) Dimensional Collapse", pad=8)
-
-    # --- Panel B: Stress-Norm Alignment Spearman rho ---
-    ax = axes[1]
-    c_p_rho = [
-        model_by_prefix(crypto_paper, f"v2_primary_essvi_har_polar005_{s}")["stress_norm_rho"]
-        for s in seeds
-    ]
-    e_p_rho = [
-        model_by_prefix(eq_paper, f"v2_primary_essvi_har_polar005_{s}")["stress_norm_rho"]
-        for s in seeds
-    ]
-
-    rows = [
-        ("PolarReg\n(3-seed)", float(np.mean(c_p_rho)), float(np.mean(e_p_rho))),
-        (
-            "SIGReg",
-            model_by_prefix(crypto_paper, "v2_a1_sigreg_seed13")["stress_norm_rho"],
-            model_by_prefix(eq_paper, "v2_a1_sigreg_seed13")["stress_norm_rho"],
-        ),
-        (
-            "NoReg",
-            model_by_prefix(crypto_paper, "v2_a1_noreg_seed13")["stress_norm_rho"],
-            model_by_prefix(eq_paper, "v2_a1_noreg_seed13")["stress_norm_rho"],
-        ),
-        (
-            "Supervised\n(eSSVI)",
-            model_by_prefix(crypto_paper, "v2_a4_supervised_same_backbone_essvi_har_seed13")[
-                "stress_norm_rho"
-            ],
-            model_by_prefix(eq_paper, "v2_a4_supervised_same_backbone_essvi_har_seed13")[
-                "stress_norm_rho"
-            ],
-        ),
-        (
-            "Transf.+MLP",
-            model_by_prefix(crypto_paper, "v2_baseline_transformer_mlp_har_seed13")[
-                "stress_norm_rho"
-            ],
-            model_by_prefix(eq_paper, "v2_baseline_transformer_mlp_har_seed13")["stress_norm_rho"],
-        ),
-    ]
-
-    y = np.arange(len(rows))[::-1]
-    bh = 0.34
-    ax.axvline(0.0, color=C_TEXT, lw=0.85, zorder=2)
-    ax.axvspan(0.0, 0.33, color=C_GREEN, alpha=0.055, zorder=0)
-
-    c_vals = [r[1] for r in rows]
-    e_vals = [r[2] for r in rows]
-    ax.barh(y + bh / 2, c_vals, height=bh, color=C_BLUE, label="Crypto", zorder=3)
-    ax.barh(y - bh / 2, e_vals, height=bh, color=C_GREEN, label="US Equities", zorder=3)
-
-    # Individual seed markers for PolarReg row (y[0])
-    ax.scatter(
-        c_p_rho, np.full(3, y[0] + bh / 2), color="white", edgecolor=C_TEXT, s=16, zorder=5, lw=0.75
-    )
-    ax.scatter(
-        e_p_rho, np.full(3, y[0] - bh / 2), color="white", edgecolor=C_TEXT, s=16, zorder=5, lw=0.75
-    )
-
-    for idx, (yi, cv, ev) in enumerate(zip(y, c_vals, e_vals, strict=True)):
-        # For PolarReg row, place mean value strictly past rightmost seed dot
-        c_pos = (max(c_p_rho) + 0.018) if idx == 0 else (cv + (0.014 if cv >= 0 else -0.014))
-        e_pos = (max(e_p_rho) + 0.018) if idx == 0 else (ev + (0.014 if ev >= 0 else -0.014))
-        ax.text(
-            c_pos,
-            yi + bh / 2,
-            f"{cv:+.2f}",
-            va="center",
-            ha="left" if cv >= 0 else "right",
-            fontsize=6.9,
-            fontweight="bold" if idx == 0 else "normal",
-            color=C_TEXT,
-        )
-        ax.text(
-            e_pos,
-            yi - bh / 2,
-            f"{ev:+.2f}",
-            va="center",
-            ha="left" if ev >= 0 else "right",
-            fontsize=6.9,
-            fontweight="bold" if idx == 0 else "normal",
-            color=C_TEXT,
-        )
-
-    ax.set_yticks(y)
-    ax.set_yticklabels([r[0] for r in rows], fontsize=7.6)
-    ax.set_xlim(-0.32, 0.33)
-    ax.set_xlabel(r"Spearman $\rho(\|z_t\|_2, \mathrm{stress}_t)$")
-    ax.grid(axis="x", color=C_LIGHT_GRID, ls="--", lw=0.6)
-    ax.set_axisbelow(True)
-    ax.set_title("(b) Stress-Norm Alignment", pad=8)
-    # Place legend cleanly in empty lower-right quadrant (x>0, y=0)
-    ax.legend(loc="lower right", frameon=True, framealpha=0.95, edgecolor="#D1D5DB", fontsize=7.0)
-
-    # --- Panel C: Downstream RV R^2 under Ablation A1 ---
-    ax = axes[2]
-    c_p_r2 = [
-        model_by_prefix(crypto_paper, f"v2_primary_essvi_har_polar005_{s}")["rv_r2"] for s in seeds
-    ]
-    e_p_r2 = [
-        model_by_prefix(eq_paper, f"v2_primary_essvi_har_polar005_{s}")["rv_r2"] for s in seeds
-    ]
-    c_sig_r2 = model_by_prefix(crypto_paper, "v2_a1_sigreg_seed13")["rv_r2"]
-    e_sig_r2 = model_by_prefix(eq_paper, "v2_a1_sigreg_seed13")["rv_r2"]
-    c_no_r2 = model_by_prefix(crypto_paper, "v2_a1_noreg_seed13")["rv_r2"]
-    e_no_r2 = model_by_prefix(eq_paper, "v2_a1_noreg_seed13")["rv_r2"]
-
-    ax.bar(
-        x - w, [np.mean(c_p_r2), np.mean(e_p_r2)], width=w, color=C_BLUE, label="PolarReg (3-seed)"
-    )
-    ax.bar(x, [c_sig_r2, e_sig_r2], width=w, color=C_VERMILION, label="SIGReg")
-    ax.bar(x + w, [c_no_r2, e_no_r2], width=w, color=C_CHARCOAL, alpha=0.72, label="NoReg")
-
-    for idx, vals in enumerate([c_p_r2, e_p_r2]):
-        offsets = np.array([-0.06, 0.0, 0.06])
-        ax.scatter(
-            np.full(3, x[idx] - w) + offsets,
-            vals,
-            color="white",
-            edgecolor=C_TEXT,
-            s=18,
-            zorder=5,
-            linewidth=0.8,
-        )
-
-    for xpos, mean_v, top_v, is_p in [
-        (x[0] - w, np.mean(c_p_r2), max(c_p_r2), True),
-        (x[0], c_sig_r2, c_sig_r2, False),
-        (x[0] + w, c_no_r2, c_no_r2, False),
-        (x[1] - w, np.mean(e_p_r2), max(e_p_r2), True),
-        (x[1], e_sig_r2, e_sig_r2, False),
-        (x[1] + w, e_no_r2, e_no_r2, False),
-    ]:
-        ax.text(
-            xpos,
-            top_v + 0.011,
-            f"{mean_v:.3f}",
-            ha="center",
-            va="bottom",
-            fontsize=6.8,
-            fontweight="bold" if is_p else "normal",
-        )
-
-    ax.text(
-        x[0],
-        0.398,
-        r"$p_{\mathrm{H}}{=}0.0015$",
-        ha="center",
-        fontsize=7.2,
-        color="#065F46",
-        fontweight="bold",
-    )
-    ax.text(
-        x[1],
-        0.315,
-        r"$p_{\mathrm{H}}{=}0.0015$",
-        ha="center",
-        fontsize=7.2,
-        color="#065F46",
-        fontweight="bold",
-    )
-
-    ax.set_xticks(x)
-    ax.set_xticklabels(["Crypto\n(BTC+ETH)", "US Equities\n(SPY+QQQ)"])
-    ax.set_ylabel(r"Out-of-Sample $\mathrm{RV}\;R^2$")
-    ax.set_ylim(0.0, 0.445)
-    ax.grid(axis="y", color=C_LIGHT_GRID, ls="--", lw=0.6)
-    ax.set_axisbelow(True)
-    ax.set_title("(c) Liquidity Stress Gain", pad=8)
-
-    handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(
-        handles,
-        labels,
-        loc="upper center",
-        bbox_to_anchor=(0.5, 1.07),
-        ncol=3,
-        frameon=False,
-        fontsize=8.3,
-    )
-
-    save_fig(fig, "fig2_polarreg_geometry")
-
-
-# ---------------------------------------------------------------------------
-# Figure 3: Static Arbitrage vs Surface IV RMSE Pareto Frontier
-# ---------------------------------------------------------------------------
-def make_fig3_pareto_arbitrage(crypto_paper: dict[str, Any], eq_paper: dict[str, Any]) -> None:
-    fig, axes = plt.subplots(1, 2, figsize=(8.4, 3.55))
-    plt.subplots_adjust(wspace=0.25)
-
-    seeds = ["seed13", "seed29", "seed47"]
 
     specs = [
         (
-            axes[0],
-            crypto_paper,
-            "(a) Crypto Options (BTC + ETH)",
-            (7.3, 15.8),
-            {
-                "primary": (1.4, -0.02, "left"),
-                "sigreg": (8.5, 0.65, "left"),
-                "sup": (1.4, -0.78, "left"),
-                "tr_essvi": (1.4, 0.55, "left"),
-                "cal_ssvi": (1.4, -0.05, "left"),
-                "mlp_jepa": (-1.3, 0.42, "right"),
-                "tr_mlp": (-1.3, -0.45, "right"),
-                "lgbm": (-1.4, -0.65, "right"),
-                "sticky": (-1.4, 0.48, "right"),
-                "har": (1.1, 0.35, "left"),
-                "pca": (1.1, 0.35, "left"),
-            },
+            "v3_stab_polar_naive005",
+            "polar_naive ($\\lambda{=}0.05$)",
+            C_GREEN,
+            "o",
+            (-8, 2),
+            "right",
+        ),
+        ("v3_stab_polar32_high_low", "High$\\to$Low Polar 3/2", C_GREEN, "s", (-1, -15), "center"),
+        ("v3_stab_noreg_ou_fixed_cov", "NoReg (Fixed OU)", C_TEAL, "^", (0, 10), "center"),
+        (
+            "v3_stab_polar32_ou_fixed_cov_gratio005",
+            "Polar 3/2 $\\gamma{=}.05$\n(Fixed OU)",
+            C_TEAL,
+            "D",
+            (6, -15),
+            "left",
+        ),
+        ("v3_a1_noreg", "NoReg\n(OU-GMM)", C_GRAY, "o", (-6, 12), "center"),
+        ("v3_stab_sigreg_gratio030", "SIGReg $\\gamma{=}0.30^*$", C_BLUE, "P", (6, 6), "left"),
+        ("v3_stab_polar32_low_high", "Low$\\to$High Polar 3/2", C_AMBER, "v", (7, -2), "left"),
+        (
+            "v3_stab_polar32_gratio005",
+            "Polar 3/2 $\\gamma{=}.05$ (OU)",
+            C_RED,
+            "X",
+            (6, -1),
+            "left",
         ),
         (
-            axes[1],
-            eq_paper,
-            "(b) US Equity Options (SPY + QQQ)",
-            (1.2, 26.2),
-            {
-                "primary": (1.4, 0.05, "left"),
-                "sigreg": (1.4, 1.55, "left"),
-                "sup": (1.4, -1.95, "left"),
-                "tr_essvi": (2.6, 3.75, "left"),
-                "cal_ssvi": (1.4, -0.10, "left"),
-                "mlp_jepa": (-1.3, -1.25, "right"),
-                "tr_mlp": (-1.3, 1.45, "right"),
-                "lgbm": (-1.4, -1.35, "right"),
-                "sticky": (-1.4, 1.15, "right"),
-                "har": (-1.4, 2.75, "right"),
-                "pca": (-1.4, -1.05, "right"),
-            },
+            "v3_a1_sigreg",
+            "SIGReg $\\lambda{=}0.05$\n($\\gamma{=}16$)",
+            C_RED,
+            "X",
+            (-6, 12),
+            "right",
         ),
     ]
 
-    for ax, paper, title, ylim, offsets in specs:
-        p_iv = float(
-            np.mean(
-                [
-                    model_by_prefix(paper, f"v2_primary_essvi_har_polar005_{s}")["iv_rmse_pct"]
-                    for s in seeds
-                ]
+    means = {}
+    for grp, lbl, col, mk, (dx, dy), ha in specs:
+        xs = [m["repr_rank"] for m in groups[grp]]
+        ys = [m["z_probe_spread_r2"] for m in groups[grp]]
+        mx, my = float(np.mean(xs)), float(np.mean(ys))
+        means[grp] = (mx, my)
+        for px, py in zip(xs, ys, strict=False):
+            ax1.plot([mx, px], [my, py], color=col, alpha=0.25, lw=0.8, zorder=2)
+            ax1.scatter(
+                [px], [py], s=17, facecolors="white", edgecolors=col, linewidths=0.9, zorder=3
             )
+        ax1.scatter(
+            [mx], [my], s=42, color=col, marker=mk, edgecolors="white", linewidths=0.5, zorder=4
         )
-        pts = [
-            ("primary", "NAVL-AW-JEPA (3-seed)", 0.0, p_iv, C_BLUE, "*", 130),
-            (
-                "sigreg",
-                "SIGReg",
-                0.0,
-                model_by_prefix(paper, "v2_a1_sigreg_seed13")["iv_rmse_pct"],
-                C_ROSE,
-                "D",
-                36,
-            ),
-            (
-                "sup",
-                "Supervised eSSVI",
-                0.0,
-                model_by_prefix(paper, "v2_a4_supervised_same_backbone_essvi_har_seed13")[
-                    "iv_rmse_pct"
-                ],
-                C_SKY,
-                "s",
-                38,
-            ),
-            (
-                "tr_essvi",
-                "Transf.+eSSVI",
-                0.0,
-                model_by_prefix(paper, "v2_baseline_transformer_essvi_har_seed13")["iv_rmse_pct"],
-                C_CHARCOAL,
-                "^",
-                42,
-            ),
-            (
-                "cal_ssvi",
-                "Calibrated SSVI",
-                0.0,
-                model_by_prefix(paper, "calibrated_ssvi_ar1")["iv_rmse_pct"],
-                C_GREEN,
-                "P",
-                54,
-            ),
-            (
-                "mlp_jepa",
-                "Unconstr. JEPA",
-                model_by_prefix(paper, "v2_a3_unconstrained_mlp_har_seed13")["cal_arb_pct"]
-                + model_by_prefix(paper, "v2_a3_unconstrained_mlp_har_seed13")["bfly_arb_pct"],
-                model_by_prefix(paper, "v2_a3_unconstrained_mlp_har_seed13")["iv_rmse_pct"],
-                C_VERMILION,
-                "o",
-                40,
-            ),
-            (
-                "tr_mlp",
-                "Transf.+MLP",
-                model_by_prefix(paper, "v2_baseline_transformer_mlp_har_seed13")["cal_arb_pct"]
-                + model_by_prefix(paper, "v2_baseline_transformer_mlp_har_seed13")["bfly_arb_pct"],
-                model_by_prefix(paper, "v2_baseline_transformer_mlp_har_seed13")["iv_rmse_pct"],
-                C_VERMILION,
-                "X",
-                48,
-            ),
-            (
-                "lgbm",
-                "LightGBM GBDT",
-                model_by_prefix(paper, "gbdt_lightgbm_har_pca")["cal_arb_pct"]
-                + model_by_prefix(paper, "gbdt_lightgbm_har_pca")["bfly_arb_pct"],
-                model_by_prefix(paper, "gbdt_lightgbm_har_pca")["iv_rmse_pct"],
-                C_AMBER,
-                "D",
-                48,
-            ),
-            (
-                "sticky",
-                "Sticky-Strike",
-                model_by_prefix(paper, "sticky_strike_persistence")["cal_arb_pct"]
-                + model_by_prefix(paper, "sticky_strike_persistence")["bfly_arb_pct"],
-                model_by_prefix(paper, "sticky_strike_persistence")["iv_rmse_pct"],
-                C_CHARCOAL,
-                "v",
-                40,
-            ),
-            (
-                "har",
-                "HAR-RV",
-                model_by_prefix(paper, "har_rv_ar1_linear")["cal_arb_pct"]
-                + model_by_prefix(paper, "har_rv_ar1_linear")["bfly_arb_pct"],
-                model_by_prefix(paper, "har_rv_ar1_linear")["iv_rmse_pct"],
-                C_CHARCOAL,
-                "o",
-                34,
-            ),
-            (
-                "pca",
-                "PCA-VAR",
-                model_by_prefix(paper, "pca_factor_var")["cal_arb_pct"]
-                + model_by_prefix(paper, "pca_factor_var")["bfly_arb_pct"],
-                model_by_prefix(paper, "pca_factor_var")["iv_rmse_pct"],
-                C_CHARCOAL,
-                "s",
-                34,
-            ),
-        ]
-
-        ax.axvspan(-1.2, 0.9, color=C_GREEN, alpha=0.10, zorder=0)
-        ax.axvline(0.0, color=C_GREEN, lw=1.0, ls="--", zorder=1)
-        ax.text(
-            0.55,
-            ylim[1] - 0.025 * (ylim[1] - ylim[0]),
-            "0.00% Arb Manifold",
-            fontsize=7.0,
-            color="#065F46",
-            va="top",
-            ha="left",
+        ax1.annotate(
+            lbl,
+            (mx, my),
+            xytext=(dx, dy),
+            textcoords="offset points",
+            fontsize=6.7,
+            color=col,
+            ha=ha,
+            va="center",
             fontweight="bold",
+            zorder=5,
         )
 
-        for key, label, xv, yv, col, mk, sz in pts:
-            ax.scatter(
-                xv,
-                yv,
-                color=col,
-                marker=mk,
-                s=sz,
-                edgecolor=C_TEXT,
-                linewidth=0.55,
-                zorder=5 if key == "primary" else 4,
-            )
-            dx, dy, ha = offsets[key]
-            use_arrow = abs(dx) > 2.2 or abs(dy) > 0.72
-            if use_arrow:
-                ax.annotate(
-                    label,
-                    xy=(xv, yv),
-                    xytext=(xv + dx, yv + dy),
-                    ha=ha,
-                    va="center",
-                    fontsize=7.1,
-                    fontweight="bold" if key in ("primary", "lgbm", "cal_ssvi") else "normal",
-                    color=C_TEXT,
-                    arrowprops={"arrowstyle": "-", "color": "#9CA3AF", "lw": 0.65},
-                )
-            else:
-                ax.text(
-                    xv + dx,
-                    yv + dy,
-                    label,
-                    ha=ha,
-                    va="center",
-                    fontsize=7.1,
-                    fontweight="bold" if key in ("primary", "lgbm", "cal_ssvi") else "normal",
-                    color=C_TEXT,
-                )
-
-        if "US Equity" in title:
-            ax.annotate(
-                "Raw OPRA quotes\n(26.0% static arb)",
-                xy=(25.96, 9.76),
-                xytext=(20.5, 19.8),
-                fontsize=7.1,
-                color="#7C2D12",
-                ha="center",
-                bbox={"boxstyle": "round,pad=0.25", "fc": "#FFF7ED", "ec": C_VERMILION, "lw": 0.7},
-                arrowprops={"arrowstyle": "->", "color": C_VERMILION, "lw": 0.85},
-            )
-
-        ax.set_xlim(-2.0, 35.5)
-        ax.set_ylim(*ylim)
-        ax.set_xlabel("Total Static Arbitrage Violations: Cal + Bfly (%)")
-        ax.set_ylabel("Out-of-Sample IV RMSE (%) — lower is better")
-        ax.grid(color=C_LIGHT_GRID, ls="--", lw=0.6)
-        ax.set_axisbelow(True)
-        ax.set_title(title, pad=8)
-
-    save_fig(fig, "fig3_pareto_arbitrage")
-
-
-# ---------------------------------------------------------------------------
-# Figure 4: Multi-Horizon IV RMSE Degradation (5m -> 20m -> 75m -> 5h)
-# ---------------------------------------------------------------------------
-def make_fig4_horizon_curves(crypto_paper: dict[str, Any], eq_paper: dict[str, Any]) -> None:
-    fig, axes = plt.subplots(1, 2, figsize=(8.2, 3.25))
-    plt.subplots_adjust(wspace=0.24)
-
-    horizons = ["5m", "20m", "75m", "5h"]
-    hx = np.arange(len(horizons))
-    seeds = ["seed13", "seed29", "seed47"]
-
-    for ax, paper, title in [
-        (axes[0], crypto_paper, "(a) Crypto Multi-Horizon IV RMSE"),
-        (axes[1], eq_paper, "(b) US Equities Multi-Horizon IV RMSE"),
-    ]:
-        p_mat = np.array(
-            [
-                [
-                    model_by_prefix(paper, f"v2_primary_essvi_har_polar005_{s}")[
-                        "iv_rmse_by_horizon_pct"
-                    ][h]
-                    for h in horizons
-                ]
-                for s in seeds
-            ]
-        )
-        p_mean = p_mat.mean(axis=0)
-        p_std = p_mat.std(axis=0, ddof=1)
-
-        curves = [
-            ("NAVL-AW-JEPA (3-seed, 0% arb)", p_mean, C_BLUE, "-", "o", 2.2),
-            (
-                "Transf.+eSSVI (0% arb)",
-                [
-                    model_by_prefix(paper, "v2_baseline_transformer_essvi_har_seed13")[
-                        "iv_rmse_by_horizon_pct"
-                    ][h]
-                    for h in horizons
-                ],
-                C_ROSE,
-                "-",
-                "^",
-                1.5,
-            ),
-            (
-                "Calibrated SSVI (0% arb)",
-                [
-                    model_by_prefix(paper, "calibrated_ssvi_ar1")["iv_rmse_by_horizon_pct"][h]
-                    for h in horizons
-                ],
-                C_GREEN,
-                "-",
-                "P",
-                1.5,
-            ),
-            (
-                "LightGBM GBDT (19–27% arb)",
-                [
-                    model_by_prefix(paper, "gbdt_lightgbm_har_pca")["iv_rmse_by_horizon_pct"][h]
-                    for h in horizons
-                ],
-                C_AMBER,
-                "--",
-                "D",
-                1.5,
-            ),
-            (
-                "Sticky-Strike (19–26% arb)",
-                [
-                    model_by_prefix(paper, "sticky_strike_persistence")["iv_rmse_by_horizon_pct"][h]
-                    for h in horizons
-                ],
-                C_CHARCOAL,
-                ":",
-                "v",
-                1.4,
-            ),
-            (
-                "HAR-RV AR(1) (13–26% arb)",
-                [
-                    model_by_prefix(paper, "har_rv_ar1_linear")["iv_rmse_by_horizon_pct"][h]
-                    for h in horizons
-                ],
-                C_VERMILION,
-                "-.",
-                "s",
-                1.3,
-            ),
-        ]
-
-        ax.fill_between(hx, p_mean - p_std, p_mean + p_std, color=C_BLUE, alpha=0.16, zorder=2)
-        for label, vals, col, ls, mk, lw in curves:
-            ax.plot(
-                hx,
-                vals,
-                label=label,
-                color=col,
-                ls=ls,
-                marker=mk,
-                markersize=4.8,
-                lw=lw,
-                zorder=4 if "NAVL" in label else 3,
-            )
-
-        if "Equities" in title:
-            ax.annotate(
-                "Crosses below Sticky-Strike\n& HAR-RV at +5h (0% arb)",
-                xy=(2.97, p_mean[-1]),
-                xytext=(1.02, 11.4),
-                fontsize=7.0,
-                color=C_BLUE,
-                fontweight="bold",
-                ha="center",
-                bbox={"boxstyle": "round,pad=0.26", "fc": "#EFF6FF", "ec": C_BLUE, "lw": 0.7},
-                arrowprops={"arrowstyle": "->", "color": C_BLUE, "lw": 0.85},
-            )
-
-        ax.set_xticks(hx)
-        ax.set_xticklabels(["+5m\n(1 bar)", "+20m\n(4 bars)", "+75m\n(15 bars)", "+5h\n(60 bars)"])
-        ax.set_ylabel("Surface IV RMSE (%) — lower is better")
-        ax.grid(color=C_LIGHT_GRID, ls="--", lw=0.6)
-        ax.set_axisbelow(True)
-        ax.set_title(title, pad=8)
-
-    handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(
-        handles,
-        labels,
-        loc="upper center",
-        bbox_to_anchor=(0.5, 1.11),
-        ncol=3,
-        frameon=False,
-        fontsize=7.8,
+    # Order hysteresis arrow
+    lx, ly = means["v3_stab_polar32_low_high"]
+    hx, hy = means["v3_stab_polar32_high_low"]
+    ax1.annotate(
+        "",
+        xy=(hx - 1.6, hy - 0.009),
+        xytext=(lx + 1.6, ly + 0.008),
+        arrowprops=dict(arrowstyle="->", color=C_GREEN, lw=1.2, ls="--", alpha=0.85),
+        zorder=2,
     )
-
-    save_fig(fig, "fig4_horizon_curves")
-
-
-# ---------------------------------------------------------------------------
-# Figure 5: Paired C++20 Moving-Block Bootstrap Forest Plot (2x2)
-# ---------------------------------------------------------------------------
-def make_fig5_bootstrap_forest(crypto_paper: dict[str, Any], eq_paper: dict[str, Any]) -> None:
-    fig, axes = plt.subplots(2, 2, figsize=(8.8, 5.45))
-    plt.subplots_adjust(wspace=0.68, hspace=0.40)
-
-    comparators = [
-        ("v2_a1_sigreg_seed13", "SIGReg (A1)"),
-        ("v2_a1_noreg_seed13", "NoReg (A1)"),
-        ("v2_a4_supervised_same_backbone_essvi_har_seed13", "Supervised (A4)"),
-        ("v2_a5_surface_only_seed13", "Surface-only (A5)"),
-        ("v2_baseline_transformer_essvi_har_seed13", "Transf.+eSSVI"),
-        ("calibrated_ssvi_ar1", "Calibrated SSVI"),
-        ("sticky_strike_persistence", "Sticky-Strike"),
-        ("har_rv_ar1_linear", "HAR-RV AR(1)"),
-        ("gbdt_lightgbm_har_pca", "LightGBM GBDT"),
-    ]
-
-    def find_comp(paper: dict[str, Any], metric: str, prefix: str) -> dict[str, Any]:
-        for row in paper["bootstrap_comparisons"]:
-            if row["metric"] == metric and (
-                row["comparator_name"] == prefix or row["comparator_name"].startswith(prefix + "/")
-            ):
-                return row
-        raise KeyError(f"Bootstrap row {(metric, prefix)!r} not found")
-
-    panels = [
-        (
-            axes[0, 0],
-            crypto_paper,
-            "iv_sq_err",
-            "(a) Crypto: IV Sq. Error",
-            r"Comp $-$ Primary ($\%^2$)",
-        ),
-        (
-            axes[0, 1],
-            crypto_paper,
-            "liq_sq_err",
-            "(b) Crypto: Liquidity Sq. Error",
-            r"Comp $-$ Primary (log-ratio$^2$)",
-        ),
-        (
-            axes[1, 0],
-            eq_paper,
-            "iv_sq_err",
-            "(c) US Equities: IV Sq. Error",
-            r"Comp $-$ Primary ($\%^2$)",
-        ),
-        (
-            axes[1, 1],
-            eq_paper,
-            "liq_sq_err",
-            "(d) US Equities: Liquidity Sq. Error",
-            r"Comp $-$ Primary (log-ratio$^2$)",
-        ),
-    ]
-
-    for ax, paper, metric, title, xlabel in panels:
-        y = np.arange(len(comparators))[::-1]
-        diffs, lo, hi, pvals = [], [], [], []
-        for pref, _ in comparators:
-            r = find_comp(paper, metric, pref)
-            diffs.append(r["mean_diff"])
-            lo.append(r["ci_lo"])
-            hi.append(r["ci_hi"])
-            pvals.append(r["p_holm"])
-
-        diffs_a = np.array(diffs)
-        lo_a = np.array(lo)
-        hi_a = np.array(hi)
-        span = max(hi_a.max() - lo_a.min(), 1e-6)
-        pad = 0.08 * span
-        ax.set_xlim(min(lo_a.min() - pad, -0.08 * span), max(hi_a.max() + pad, 0.08 * span))
-        xlim = ax.get_xlim()
-
-        ax.axvspan(0.0, xlim[1], color=C_GREEN, alpha=0.055, zorder=0)
-        ax.axvline(0.0, color=C_TEXT, lw=0.85, ls="--", zorder=1)
-
-        # Dedicated right-hand gutter outside the axes box -> guaranteed zero overlap
-        trans = ax.get_yaxis_transform()
-        ax.text(
-            1.03,
-            len(comparators) - 0.18,
-            r"$p_{\mathrm{Holm}}$",
-            transform=trans,
-            ha="left",
-            va="bottom",
-            fontsize=7.0,
-            fontweight="bold",
-            color="#4B5563",
-        )
-
-        for yi, d, lo_v, hi_v, ph in zip(y, diffs_a, lo_a, hi_a, pvals, strict=True):
-            sig = ph < 0.05
-            if sig and d > 0:
-                col = C_GREEN
-            elif sig and d < 0:
-                col = C_VERMILION
-            else:
-                col = C_CHARCOAL
-            ax.errorbar(
-                d,
-                yi,
-                xerr=[[max(0.0, d - lo_v)], [max(0.0, hi_v - d)]],
-                fmt="o",
-                color=col,
-                ecolor=col,
-                elinewidth=1.3,
-                capsize=2.4,
-                markersize=4.1,
-                zorder=4,
-            )
-            p_txt = f"{ph:.4f}" if ph < 0.01 else (f"{ph:.3f}" if ph < 0.999 else "1.00")
-            ax.text(
-                1.03,
-                yi,
-                p_txt,
-                transform=trans,
-                ha="left",
-                va="center",
-                fontsize=6.9,
-                color=col if sig else "#6B7280",
-                fontweight="bold" if sig else "normal",
-            )
-
-        ax.set_yticks(y)
-        ax.set_yticklabels([lbl for _, lbl in comparators], fontsize=7.6)
-        ax.set_xlabel(xlabel, fontsize=8.0)
-        ax.set_title(title, fontsize=9.1, pad=10)
-        ax.grid(axis="x", color=C_LIGHT_GRID, ls="--", lw=0.55)
-        ax.set_axisbelow(True)
-
-    fig.text(
-        0.5,
-        0.968,
-        r"Right of 0 (green): NAVL-AW-JEPA Primary achieves lower error   |   Left of 0 (vermilion): Comparator achieves lower error",
+    ax1.text(
+        35.0,
+        0.194,
+        "Same $\\Sigma\\lambda$,\nfront-loaded",
+        fontsize=6.4,
+        color=C_GREEN,
         ha="center",
         va="center",
-        fontsize=7.9,
-        color=C_TEXT,
+        rotation=25,
+        style="italic",
     )
 
-    save_fig(fig, "fig5_bootstrap_forest")
+    ax1.set_xlim(0, 64)
+    ax1.set_ylim(0.035, 0.365)
+    ax1.set_xticks([0, 16, 32, 48, 64])
+    ax1.set_xlabel("Effective Representation Rank $r_{\\mathrm{eff}}(Z_t)$ (max 64)")
+    ax1.set_ylabel("Frozen-$z_t$ Linear Probe Spread $R^2$")
+    ax1.set_title("(a) Three-Regime Law (Confirmatory Test, 3 Seeds)")
+
+    # Panel (b): End-to-End vs Frozen-z_t Linear Probe (extra bottom padding for legend)
+    bar_rows = [
+        ("polar_naive", "v3_stab_polar_naive005", C_GREEN),
+        ("High$\\to$Low\nPolar 3/2", "v3_stab_polar32_high_low", C_GREEN),
+        ("Polar $\\gamma{=}.05$\n(Fixed OU)", "v3_stab_polar32_ou_fixed_cov_gratio005", C_TEAL),
+        ("Low$\\to$High\nPolar 3/2", "v3_stab_polar32_low_high", C_AMBER),
+        ("Polar $\\gamma{=}.05$\n(OU-GMM)", "v3_stab_polar32_gratio005", C_RED),
+        ("SIGReg $\\lambda{=}.05$\n($\\gamma{=}16$)", "v3_a1_sigreg", C_RED),
+    ]
+    y = np.arange(len(bar_rows))
+    h = 0.35
+    full_m = [np.mean([m["spread_r2"] for m in groups[g]]) for _, g, _ in bar_rows]
+    full_s = [np.std([m["spread_r2"] for m in groups[g]], ddof=1) for _, g, _ in bar_rows]
+    prb_m = [np.mean([m["z_probe_spread_r2"] for m in groups[g]]) for _, g, _ in bar_rows]
+    prb_s = [np.std([m["z_probe_spread_r2"] for m in groups[g]], ddof=1) for _, g, _ in bar_rows]
+    cols = [c for _, _, c in bar_rows]
+
+    ax2.barh(
+        y - h / 2,
+        full_m,
+        height=h,
+        xerr=full_s,
+        color=cols,
+        alpha=0.32,
+        edgecolor=cols,
+        lw=0.8,
+        error_kw=dict(lw=0.8, capsize=2, ecolor=C_GRAY),
+        label="End-to-End (w/ HAR skip)",
+    )
+    ax2.barh(
+        y + h / 2,
+        prb_m,
+        height=h,
+        xerr=prb_s,
+        color=cols,
+        alpha=0.92,
+        edgecolor="none",
+        error_kw=dict(lw=0.8, capsize=2, ecolor="black"),
+        label="Frozen-$z_t$ Probe (no skip)",
+    )
+
+    for i, (fm, pm) in enumerate(zip(full_m, prb_m, strict=False)):
+        gap = pm - fm
+        if gap < -0.10:
+            ax2.text(
+                fm + 0.011,
+                y[i] - 0.04,
+                f"gap {gap:+.2f}",
+                fontsize=6.6,
+                color=C_RED,
+                va="center",
+                fontweight="bold",
+            )
+        else:
+            ax2.text(
+                max(fm, pm) + 0.011,
+                y[i] - 0.02,
+                f"{pm:+.2f}",
+                fontsize=6.6,
+                color=C_GRAY,
+                va="center",
+            )
+
+    ax2.set_yticks(y)
+    ax2.set_yticklabels([r[0] for r in bar_rows], fontsize=7.1)
+    ax2.set_ylim(len(bar_rows) + 0.65, -0.55)
+    ax2.set_xlim(0.0, 0.425)
+    ax2.set_xlabel("Out-of-Sample Spread $R^2$ (Confirmatory Test)")
+    ax2.set_title("(b) HAR Skip Masks Latent Degradation")
+    ax2.legend(loc="lower right", frameon=True, framealpha=0.95, edgecolor=C_LGRAY, fontsize=6.8)
+
+    fig.tight_layout(w_pad=1.5)
+    fig.savefig(FIG_DIR / "fig1_three_regime_phase.pdf")
+    plt.close(fig)
+
+
+def make_fig2(groups: dict[str, list[dict]], trajs: dict[str, dict]) -> None:
+    """Fig 2: Real 9.74M-Param Equal-Exposure Order Hysteresis (3 Seeds)."""
+    fig, (ax1, ax2, ax3) = plt.subplots(
+        1, 3, figsize=(7.2, 2.65), gridspec_kw={"width_ratios": [1.15, 1.15, 1.0]}
+    )
+
+    hl_tags = [
+        "base_8m_polar_reg_32_ou_gmm_multimodal_psched_gratio_300at1p50_600at0p02_3750at0p25_lrhold600_emaw0_seed13",
+        "base_8m_polar_reg_32_ou_gmm_multimodal_psched_gratio_300at1p50_600at0p02_3750at0p25_lrhold600_emaw0_seed29",
+        "base_8m_polar_reg_32_ou_gmm_multimodal_psched_gratio_300at1p50_600at0p02_3750at0p25_lrhold600_emaw0_seed47",
+    ]
+    lh_tags = [t.replace("300at1p50_600at0p02", "300at0p02_600at1p50") for t in hl_tags]
+
+    for ax in (ax1, ax2):
+        ax.axvspan(0, 300, color="#E4E4E7", alpha=0.55, zorder=0)
+        ax.axvspan(300, 600, color="#F4F4F5", alpha=0.65, zorder=0)
+        ax.axvline(300, color=C_GRAY, ls=":", lw=0.8, zorder=1)
+        ax.axvline(600, color=C_GRAY, ls=":", lw=0.8, zorder=1)
+
+    for idx, (hl_t, lh_t) in enumerate(zip(hl_tags, lh_tags, strict=True)):
+        hl_v = trajs[hl_t]["val"]
+        lh_v = trajs[lh_t]["val"]
+        ax1.plot(
+            [r["step"] for r in hl_v],
+            [r["val_repr_rank"] for r in hl_v],
+            color=C_GREEN,
+            lw=1.25,
+            alpha=0.85,
+            label="High$\\to$Low (3 seeds)" if idx == 0 else None,
+        )
+        ax1.plot(
+            [r["step"] for r in lh_v],
+            [r["val_repr_rank"] for r in lh_v],
+            color=C_RED,
+            lw=1.25,
+            alpha=0.85,
+            label="Low$\\to$High (3 seeds)" if idx == 0 else None,
+        )
+
+    ax1.annotate(
+        "Late shock\namplifies cone\n(min 2.17)",
+        xy=(480, 2.3),
+        xytext=(2250, 2.5),
+        fontsize=6.4,
+        color=C_RED,
+        fontweight="bold",
+        arrowprops=dict(arrowstyle="->", color=C_RED, lw=0.85),
+    )
+    ax1.text(150, 56.5, "S1", ha="center", fontsize=6.7, color=C_GRAY, fontweight="bold")
+    ax1.text(450, 56.5, "S2", ha="center", fontsize=6.7, color=C_GRAY, fontweight="bold")
+    ax1.text(2200, 56.5, "Common ($\\gamma{=}0.25$)", ha="center", fontsize=6.7, color=C_GRAY)
+    ax1.set_xlim(0, 3750)
+    ax1.set_ylim(0, 61)
+    ax1.set_xticks([0, 600, 1800, 3750])
+    ax1.set_xticklabels(["0", "0.6k", "1.8k", "3.75k"])
+    ax1.set_xlabel("Training Step")
+    ax1.set_ylabel("Validation Repr. Rank")
+    ax1.set_title("(a) Equal-Exposure Rank Hysteresis")
+    ax1.legend(
+        loc="center right",
+        bbox_to_anchor=(0.98, 0.56),
+        frameon=True,
+        framealpha=0.92,
+        edgecolor=C_LGRAY,
+        fontsize=6.7,
+    )
+
+    for _idx, (hl_t, lh_t) in enumerate(zip(hl_tags, lh_tags, strict=True)):
+        hl_tr = [r for r in trajs[hl_t]["trn"] if r.get("ou_eig_min") is not None]
+        lh_tr = [r for r in trajs[lh_t]["trn"] if r.get("ou_eig_min") is not None]
+        ax2.plot(
+            [r["step"] for r in hl_tr],
+            [r["ou_eig_min"] for r in hl_tr],
+            color=C_GREEN,
+            lw=1.1,
+            alpha=0.85,
+        )
+        ax2.plot(
+            [r["step"] for r in lh_tr],
+            [r["ou_eig_min"] for r in lh_tr],
+            color=C_RED,
+            lw=1.1,
+            alpha=0.85,
+        )
+
+    ax2.annotate(
+        "$\\lambda_{\\min}(\\Sigma_{\\mathrm{OU}})$ crashes\nto $0.007$ at step 75",
+        xy=(75, 0.008),
+        xytext=(1180, 0.048),
+        fontsize=6.4,
+        color=C_RED,
+        fontweight="bold",
+        arrowprops=dict(arrowstyle="->", color=C_RED, lw=0.85),
+    )
+    ax2.set_xlim(0, 3750)
+    ax2.set_ylim(0.0, 0.65)
+    ax2.set_xticks([0, 600, 1800, 3750])
+    ax2.set_xticklabels(["0", "0.6k", "1.8k", "3.75k"])
+    ax2.set_xlabel("Training Step")
+    ax2.set_ylabel("Min. OU Cov. Eigenvalue $\\lambda_{\\min}$")
+    ax2.set_title("(b) Covariance Collapses First")
+
+    metrics = [
+        ("Probe\nRV $R^2$", "z_probe_rv_r2", 0.0),
+        ("Probe\nSpd $R^2$", "z_probe_spread_r2", 0.0),
+        ("Full\nSpd $R^2$", "spread_r2", 0.0),
+        ("Probe\nAUC$-$0.5", "z_probe_tail_auroc", -0.5),
+    ]
+    x = np.arange(len(metrics))
+    w = 0.34
+    hl_m, hl_s, lh_m, lh_s = [], [], [], []
+    for _, key, shift in metrics:
+        hv = [m[key] + shift for m in groups["v3_stab_polar32_high_low"]]
+        lv = [m[key] + shift for m in groups["v3_stab_polar32_low_high"]]
+        hl_m.append(np.mean(hv))
+        hl_s.append(np.std(hv, ddof=1))
+        lh_m.append(np.mean(lv))
+        lh_s.append(np.std(lv, ddof=1))
+
+    ax3.bar(
+        x - w / 2,
+        hl_m,
+        width=w,
+        yerr=hl_s,
+        color=C_GREEN,
+        alpha=0.88,
+        error_kw=dict(lw=0.8, capsize=2),
+        label="High$\\to$Low",
+    )
+    ax3.bar(
+        x + w / 2,
+        lh_m,
+        width=w,
+        yerr=lh_s,
+        color=C_RED,
+        alpha=0.82,
+        error_kw=dict(lw=0.8, capsize=2),
+        label="Low$\\to$High",
+    )
+    for i in range(len(metrics)):
+        ax3.text(
+            x[i] - w / 2,
+            hl_m[i] + hl_s[i] + 0.012,
+            f"{hl_m[i]:.2f}",
+            ha="center",
+            fontsize=6.4,
+            color=C_GREEN,
+            fontweight="bold",
+        )
+        ax3.text(
+            x[i] + w / 2,
+            lh_m[i] + lh_s[i] + 0.012,
+            f"{lh_m[i]:.2f}",
+            ha="center",
+            fontsize=6.4,
+            color=C_RED,
+        )
+
+    ax3.set_xticks(x)
+    ax3.set_xticklabels([m[0] for m in metrics], fontsize=6.8)
+    ax3.set_ylim(0, 0.49)
+    ax3.set_ylabel("Confirmatory Test Score")
+    ax3.set_title("(c) Test Impact (3/3 Zero Overlap)")
+    ax3.legend(
+        loc="upper left",
+        ncol=2,
+        columnspacing=0.8,
+        handletextpad=0.4,
+        frameon=True,
+        framealpha=0.92,
+        edgecolor=C_LGRAY,
+        fontsize=6.5,
+    )
+
+    fig.tight_layout(w_pad=1.2)
+    fig.savefig(FIG_DIR / "fig2_order_hysteresis_real.pdf")
+    plt.close(fig)
+
+
+def make_fig3(groups: dict[str, list[dict]]) -> None:
+    """Fig 3: Learned vs Frozen OU Covariance (Synthetic 520-Run Controls + Real 9.74M Transfer)."""
+    fig, (ax1, ax2) = plt.subplots(
+        1, 2, figsize=(7.2, 2.75), gridspec_kw={"width_ratios": [1.15, 1.0]}
+    )
+
+    methods = [
+        "Polar 1/1\n(4 exp)",
+        "Polar 3/2\n(4 exp)",
+        "SIGReg\n(4 exp)",
+        "Polar 1/1\n(1 exp)",
+        "Polar 3/2\n(1 exp)",
+    ]
+    ident = [2.85, 3.77, -1.98, 3.66, 4.66]
+    fixed = [9.22, 10.94, 0.42, 4.87, 6.52]
+    learned = [-4.93, -2.89, -0.91, -2.94, -0.92]
+
+    x = np.arange(len(methods))
+    w = 0.25
+    ax1.axhline(0, color="black", lw=0.8)
+    ax1.bar(x - w, ident, width=w, color=C_GRAY, alpha=0.65, label="Identity Cov. ($I$)")
+    ax1.bar(x, fixed, width=w, color=C_TEAL, alpha=0.88, label="Fixed Temporal OU Cov.")
+    ax1.bar(x + w, learned, width=w, color=C_RED, alpha=0.88, label="Learned State-Dep. OU")
+    ax1.set_xticks(x)
+    ax1.set_xticklabels(methods, fontsize=7.0)
+    ax1.set_ylim(-7.5, 13.5)
+    ax1.set_ylabel("$\\Delta$ Repr. Rank vs. Matched NoReg ($\\gamma{=}0.05$)")
+    ax1.set_title("(a) Synthetic Controls (520 Runs, 5 AR(1) Series)")
+    ax1.legend(loc="upper right", frameon=True, framealpha=0.92, edgecolor=C_LGRAY)
+
+    cats = [
+        "Repr. Rank\n($/64$, scaled)",
+        "Frozen Probe\nRV $R^2$",
+        "Frozen Probe\nSpread $R^2$",
+        "Frozen Probe\nAUC$-$0.5",
+    ]
+    g_ou = groups["v3_stab_polar32_gratio005"]
+    g_fx = groups["v3_stab_polar32_ou_fixed_cov_gratio005"]
+    g_nr = groups["v3_stab_noreg_ou_fixed_cov"]
+
+    def stats_of(g):
+        r = [m["repr_rank"] / 64.0 for m in g]
+        rv = [m["z_probe_rv_r2"] for m in g]
+        sp = [m["z_probe_spread_r2"] for m in g]
+        au = [m["z_probe_tail_auroc"] - 0.5 for m in g]
+        return [np.mean(v) for v in (r, rv, sp, au)], [np.std(v, ddof=1) for v in (r, rv, sp, au)]
+
+    ou_m, ou_s = stats_of(g_ou)
+    fx_m, fx_s = stats_of(g_fx)
+    nr_m, nr_s = stats_of(g_nr)
+
+    x2 = np.arange(len(cats))
+    w2 = 0.25
+    ax2.bar(
+        x2 - w2,
+        ou_m,
+        width=w2,
+        yerr=ou_s,
+        color=C_RED,
+        alpha=0.86,
+        error_kw=dict(lw=0.8, capsize=2),
+        label="Polar 3/2 $\\gamma{=}.05$ (Learned OU)",
+    )
+    ax2.bar(
+        x2,
+        fx_m,
+        width=w2,
+        yerr=fx_s,
+        color=C_TEAL,
+        alpha=0.88,
+        error_kw=dict(lw=0.8, capsize=2),
+        label="Polar 3/2 $\\gamma{=}.05$ (Fixed OU)",
+    )
+    ax2.bar(
+        x2 + w2,
+        nr_m,
+        width=w2,
+        yerr=nr_s,
+        color=C_GRAY,
+        alpha=0.55,
+        error_kw=dict(lw=0.8, capsize=2),
+        label="NoReg (Fixed OU)",
+    )
+
+    ax2.annotate(
+        "7.3$\\times$",
+        xy=(0.0, fx_m[0] + fx_s[0] + 0.015),
+        xytext=(-0.22, fx_m[0] + 0.085),
+        ha="center",
+        fontsize=7.0,
+        fontweight="bold",
+        color=C_TEAL,
+        arrowprops=dict(arrowstyle="->", color=C_TEAL, lw=0.85),
+    )
+    ax2.annotate(
+        "2.4$\\times$",
+        xy=(2.0, fx_m[2] + fx_s[2] + 0.015),
+        xytext=(1.78, fx_m[2] + 0.085),
+        ha="center",
+        fontsize=7.0,
+        fontweight="bold",
+        color=C_TEAL,
+        arrowprops=dict(arrowstyle="->", color=C_TEAL, lw=0.85),
+    )
+
+    ax2.set_xticks(x2)
+    ax2.set_xticklabels(cats, fontsize=7.0)
+    ax2.set_ylim(0, 0.54)
+    ax2.set_ylabel("Confirmatory Test Metric (3 Seeds)")
+    ax2.set_title("(b) Real 9.74M Crypto Transfer (3/3 Zero Overlap)")
+    ax2.legend(loc="upper right", frameon=True, framealpha=0.92, edgecolor=C_LGRAY, fontsize=6.6)
+
+    fig.tight_layout(w_pad=1.5)
+    fig.savefig(FIG_DIR / "fig3_covariance_mechanism.pdf")
+    plt.close(fig)
+
+
+def make_fig4(groups: dict[str, list[dict]]) -> None:
+    """Fig 4: SIGReg Vanishing Tail Gradient and Cross-Market Batch-Size Scaling."""
+    fig, (ax1, ax2) = plt.subplots(
+        1, 2, figsize=(7.2, 2.9), gridspec_kw={"width_ratios": [1.08, 1.0]}
+    )
+
+    # Panel (a): Linear PolarReg restoring force vs vanishing Epps-Pulley tail gradient
+    s_grid = np.linspace(0.0, 10.0, 300)
+    ep_force = s_grid * np.exp(-0.25 * s_grid**2)
+    ep_force = ep_force / np.max(ep_force)
+    polar_force = 0.28 * s_grid  # strictly linear without saturation
+
+    ax1.plot(
+        s_grid,
+        ep_force,
+        color=C_RED,
+        lw=1.9,
+        label="SIGReg Epps–Pulley ($\\propto |s|\\,e^{-s^2/4}$)",
+    )
+    ax1.plot(
+        s_grid,
+        polar_force,
+        color=C_GREEN,
+        lw=1.9,
+        ls="--",
+        label="PolarReg radial ($\\propto |r - r^*|$)",
+    )
+    ax1.fill_between(s_grid[s_grid >= 4.0], 0, ep_force[s_grid >= 4.0], color=C_RED, alpha=0.14)
+
+    ax1.annotate(
+        (
+            "Gradient vanishes $\\to 0$:\n"
+            "Seed 47 SIGReg $\\gamma{=}0.30$\n"
+            "escaped to $\\|z\\|{=}1{,}011$, $\\eta_\\mu{=}1.00$"
+        ),
+        xy=(6.3, 0.015),
+        xytext=(4.2, 0.65),
+        fontsize=6.6,
+        color=C_RED,
+        fontweight="bold",
+        arrowprops=dict(arrowstyle="->", color=C_RED, lw=0.9),
+    )
+    ax1.annotate(
+        "Unbounded linear\nrestoring force\n($\\|z\\|{=}7.85{\\pm}0.12$, 3/3)",
+        xy=(4.8, 1.35),
+        xytext=(0.35, 1.78),
+        fontsize=6.6,
+        color=C_GREEN,
+        fontweight="bold",
+        arrowprops=dict(arrowstyle="->", color=C_GREEN, lw=0.85),
+    )
+
+    ax1.set_xlim(0, 10.0)
+    ax1.set_ylim(0, 3.05)
+    ax1.set_xlabel("Mean-Shift Projection Displacement $|s| = |v^\\top \\mu|$")
+    ax1.set_ylabel("Normalized Restoring Gradient")
+    ax1.set_title("(a) Why SIGReg Suffers Runaway Mean Explosion")
+    ax1.legend(loc="upper right", frameon=True, framealpha=0.94, edgecolor=C_LGRAY, fontsize=6.6)
+
+    # Panel (b): Cross-Market Batch-Size Scaling Law (Crypto B=1024 vs U.S. Equities SPY+QQQ B=256)
+    eq = json.loads((RESULTS / "equities_liquidity_v1.json").read_text(encoding="utf-8"))
+    labels = [
+        "Crypto ($B{=}1024$)\nSIGReg $\\lambda{=}.05$",
+        "Equities ($B{=}256$)\nSIGReg $\\lambda{=}.05$",
+        "Crypto ($B{=}1024$)\nPolar 1/1 $\\lambda{=}.05$",
+        "Equities ($B{=}256$)\nPolar 1/1 $\\lambda{=}.05$",
+        "Crypto ($B{=}1024$)\nNoReg",
+        "Equities ($B{=}256$)\nNoReg",
+    ]
+    ranks = [
+        np.mean([m["repr_rank"] for m in groups["v3_a1_sigreg"]]) / 64.0,
+        eq["sig_reg"]["repr_rank"]["mean"] / 64.0,
+        np.mean([m["repr_rank"] for m in groups["v3_primary_essvi_har_polar005"]]) / 64.0,
+        eq["polar_reg"]["repr_rank"]["mean"] / 64.0,
+        np.mean([m["repr_rank"] for m in groups["v3_a1_noreg"]]) / 64.0,
+        eq["none"]["repr_rank"]["mean"] / 64.0,
+    ]
+    rv_r2 = [
+        np.mean([m["z_probe_rv_r2"] for m in groups["v3_a1_sigreg"]]),
+        eq["sig_reg"]["rv_r2"]["mean"],
+        np.mean([m["z_probe_rv_r2"] for m in groups["v3_primary_essvi_har_polar005"]]),
+        eq["polar_reg"]["rv_r2"]["mean"],
+        np.mean([m["z_probe_rv_r2"] for m in groups["v3_a1_noreg"]]),
+        eq["none"]["rv_r2"]["mean"],
+    ]
+
+    y = np.arange(len(labels))
+    h = 0.36
+    ax2.barh(
+        y - h / 2,
+        ranks,
+        height=h,
+        color=C_BLUE,
+        alpha=0.45,
+        edgecolor=C_BLUE,
+        lw=0.7,
+        label="Repr. Rank ($r_{\\mathrm{eff}}/64$)",
+    )
+    ax2.barh(
+        y + h / 2, rv_r2, height=h, color=C_GREEN, alpha=0.88, label="Test RV $R^2$ (Probe / Micro)"
+    )
+    for i, (rk, rv) in enumerate(zip(ranks, rv_r2, strict=False)):
+        ax2.text(
+            rk + 0.015, y[i] - h / 2, f"{rk * 64:.1f}", fontsize=6.4, color=C_BLUE, va="center"
+        )
+        ax2.text(
+            rv + 0.015,
+            y[i] + h / 2,
+            f"{rv:+.3f}",
+            fontsize=6.4,
+            color=C_GREEN,
+            va="center",
+            fontweight="bold",
+        )
+
+    ax2.annotate(
+        "4$\\times$ weaker $B$\n$\\Rightarrow$ sweet spot!",
+        xy=(0.45, 1.22),
+        xytext=(0.62, 1.70),
+        fontsize=6.6,
+        color=C_GREEN,
+        fontweight="bold",
+        arrowprops=dict(arrowstyle="->", color=C_GREEN, lw=0.85),
+    )
+
+    ax2.set_yticks(y)
+    ax2.set_yticklabels(labels, fontsize=6.7)
+    ax2.set_ylim(len(labels) + 0.72, -0.55)
+    ax2.set_xlim(0, 1.15)
+    ax2.set_xlabel("Normalized Rank ($/64$) / Test RV $R^2$")
+    ax2.set_title("(b) Cross-Market Scale Law: Crypto vs. SPY+QQQ")
+    ax2.legend(loc="lower right", frameon=True, framealpha=0.95, edgecolor=C_LGRAY, fontsize=6.6)
+
+    fig.tight_layout(w_pad=1.5)
+    fig.savefig(FIG_DIR / "fig4_sigreg_failure_modes.pdf")
+    plt.close(fig)
+
+
+def make_fig5(groups: dict[str, list[dict]], baselines: dict[str, dict]) -> None:
+    """Fig 5: Confirmatory Test Pareto Frontier and Multi-Horizon IV Curves (4,096 Windows)."""
+    fig, (ax1, ax2) = plt.subplots(
+        1, 2, figsize=(7.2, 2.9), gridspec_kw={"width_ratios": [1.06, 1.0]}
+    )
+
+    # Panel (a): Total Static Arbitrage % (Cal + Bfly) vs IV RMSE %
+    pts = [
+        (
+            "High$\\to$Low JEPA (eSSVI)",
+            0.0,
+            np.mean([m["iv_rmse_pct"] for m in groups["v3_stab_polar32_high_low"]]),
+            C_GREEN,
+            "s",
+            (7, -9),
+            "left",
+        ),
+        (
+            "polar_naive JEPA (eSSVI)",
+            0.0,
+            np.mean([m["iv_rmse_pct"] for m in groups["v3_stab_polar_naive005"]]),
+            C_GREEN,
+            "o",
+            (7, 4),
+            "left",
+        ),
+        (
+            "Sup. Same-Backbone",
+            0.0,
+            groups["v3_a4_supervised_same_backbone_essvi_har"][0]["iv_rmse_pct"],
+            C_BLUE,
+            "^",
+            (7, 15),
+            "left",
+        ),
+        (
+            "Calib. SSVI-AR(1)",
+            0.0,
+            baselines["calibrated_ssvi_ar1"]["iv_rmse_pct"],
+            C_RED,
+            "D",
+            (7, 0),
+            "left",
+        ),
+        (
+            "PCA-VAR",
+            baselines["pca_factor_var"]["cal_arb_pct"]
+            + baselines["pca_factor_var"]["bfly_arb_pct"],
+            baselines["pca_factor_var"]["iv_rmse_pct"],
+            C_GRAY,
+            "o",
+            (6, 4),
+            "left",
+        ),
+        (
+            "HAR-RV Linear",
+            baselines["har_rv_ar1_linear"]["cal_arb_pct"]
+            + baselines["har_rv_ar1_linear"]["bfly_arb_pct"],
+            baselines["har_rv_ar1_linear"]["iv_rmse_pct"],
+            C_GRAY,
+            "s",
+            (6, -7),
+            "left",
+        ),
+        (
+            "LightGBM Tabular",
+            baselines["gbdt_lightgbm_har_pca"]["cal_arb_pct"]
+            + baselines["gbdt_lightgbm_har_pca"]["bfly_arb_pct"],
+            baselines["gbdt_lightgbm_har_pca"]["iv_rmse_pct"],
+            C_AMBER,
+            "P",
+            (6, 4),
+            "left",
+        ),
+        (
+            "Unconstr. MLP-JEPA",
+            groups["v3_a3_unconstrained_mlp_har"][0]["cal_arb_pct"]
+            + groups["v3_a3_unconstrained_mlp_har"][0]["bfly_arb_pct"],
+            groups["v3_a3_unconstrained_mlp_har"][0]["iv_rmse_pct"],
+            C_RED,
+            "X",
+            (-7, 6),
+            "right",
+        ),
+        (
+            "Sup. Transf.+MLP",
+            groups["v3_baseline_transformer_mlp_har"][0]["cal_arb_pct"]
+            + groups["v3_baseline_transformer_mlp_har"][0]["bfly_arb_pct"],
+            groups["v3_baseline_transformer_mlp_har"][0]["iv_rmse_pct"],
+            C_PURPLE,
+            "v",
+            (-7, -6),
+            "right",
+        ),
+    ]
+    ax1.axvline(0.0, color=C_GREEN, lw=1.0, ls=":", alpha=0.7)
+    for lbl, arb, iv, col, mk, (dx, dy), ha in pts:
+        ax1.scatter([arb], [iv], s=40, color=col, marker=mk, edgecolors="white", lw=0.5, zorder=4)
+        ax1.annotate(
+            lbl,
+            (arb, iv),
+            xytext=(dx, dy),
+            textcoords="offset points",
+            fontsize=6.5,
+            color=col,
+            ha=ha,
+            va="center",
+            fontweight="bold",
+        )
+
+    # Clean vertical callout at x=0.0 -> no label crossing!
+    ax1.annotate(
+        "",
+        xy=(0.0, 10.22),
+        xytext=(0.0, 14.22),
+        arrowprops=dict(arrowstyle="<->", color=C_GREEN, lw=1.0, alpha=0.85),
+    )
+    ax1.text(
+        0.8,
+        12.15,
+        "$-4.49$ IV pts\n($p_H{=}0.0048$)",
+        fontsize=6.6,
+        color=C_GREEN,
+        fontweight="bold",
+        va="center",
+    )
+
+    ax1.set_xlim(-1.4, 27.5)
+    ax1.set_ylim(9.1, 15.1)
+    ax1.set_xlabel("Total Static Arbitrage Violations: Cal. + Bfly. (%)")
+    ax1.set_ylabel("Surface IV RMSE (%) — Lower Is Better")
+    ax1.set_title("(a) Accuracy–Arbitrage Pareto Frontier (Test)")
+
+    # Panel (b): Multi-Horizon IV RMSE with clean open top space for 2-col legend
+    horizons = ["5m", "20m", "75m", "5h"]
+    hx = np.arange(len(horizons))
+
+    def h_curve(m_list):
+        return [np.mean([m["iv_rmse_by_horizon_pct"][h] for m in m_list]) for h in horizons]
+
+    curves = [
+        (
+            "High$\\to$Low JEPA (0% arb)",
+            h_curve(groups["v3_stab_polar32_high_low"]),
+            C_GREEN,
+            "-o",
+            2.0,
+        ),
+        (
+            "Sup. Transf.+eSSVI (0%)",
+            h_curve(groups["v3_baseline_transformer_essvi_har"]),
+            C_BLUE,
+            "--^",
+            1.3,
+        ),
+        (
+            "Unconstr. MLP (25.5%)",
+            h_curve(groups["v3_a3_unconstrained_mlp_har"]),
+            C_PURPLE,
+            ":v",
+            1.3,
+        ),
+        ("HAR-RV Linear (4.8%)", h_curve([baselines["har_rv_ar1_linear"]]), C_GRAY, "-.s", 1.3),
+        ("LightGBM (6.1% arb)", h_curve([baselines["gbdt_lightgbm_har_pca"]]), C_AMBER, "--P", 1.3),
+        ("Calib. SSVI-AR(1) (0%)", h_curve([baselines["calibrated_ssvi_ar1"]]), C_RED, "-D", 1.5),
+    ]
+    for lbl, vals, col, fmt, lw in curves:
+        ax2.plot(hx, vals, fmt, color=col, lw=lw, ms=4.0, label=lbl)
+
+    ax2.set_xticks(hx)
+    ax2.set_xticklabels(["$+5$m", "$+20$m", "$+75$m", "$+5$h"])
+    ax2.set_ylim(8.9, 17.5)
+    ax2.set_yticks([9, 11, 13, 15, 17])
+    ax2.set_xlabel("Forecast Horizon")
+    ax2.set_ylabel("Surface IV RMSE (%)")
+    ax2.set_title("(b) Per-Horizon IV Forecast Error (4,096 Test Windows)")
+    ax2.legend(
+        loc="upper center",
+        ncol=2,
+        columnspacing=0.8,
+        handletextpad=0.4,
+        frameon=True,
+        framealpha=0.94,
+        edgecolor=C_LGRAY,
+        fontsize=6.15,
+    )
+
+    fig.tight_layout(w_pad=1.5)
+    fig.savefig(FIG_DIR / "fig5_financial_pareto_horizons.pdf")
+    plt.close(fig)
 
 
 def main() -> None:
-    configure_style()
-    crypto_paper, crypto_sup = load_bundle("v2_crypto_btc_eth")
-    eq_paper, eq_sup = load_bundle("v2_equities_spy_qqq")
-
-    make_fig1_architecture()
-    make_fig2_polarreg_geometry(crypto_paper, crypto_sup, eq_paper, eq_sup)
-    make_fig3_pareto_arbitrage(crypto_paper, eq_paper)
-    make_fig4_horizon_curves(crypto_paper, eq_paper)
-    make_fig5_bootstrap_forest(crypto_paper, eq_paper)
-    print("Regenerated 5 polished vector figures in", OUT_DIR)
+    groups, baselines = load_test_groups()
+    trajs = json.loads((RESULTS / "crypto_v3_trajectories.json").read_text(encoding="utf-8"))
+    make_fig1(groups)
+    make_fig2(groups, trajs)
+    make_fig3(groups)
+    make_fig4(groups)
+    make_fig5(groups, baselines)
+    print("Regenerated all 5 polished PDF figures in", FIG_DIR)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,322 @@
+\begin{thebibliography}{41}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Abi~Jaber and El~Euch(2019)]{abijaber2019multifactor}
+Eduardo Abi~Jaber and Omar El~Euch.
+\newblock Multi-factor approximation of rough volatility models.
+\newblock \emph{SIAM Journal on Financial Mathematics}, 10\penalty0
+  (2):\penalty0 309--349, 2019.
+\newblock \doi{10.1137/18M1170236}.
+
+\bibitem[Assran et~al.(2023)Assran, Duval, Misra, Bojanowski, Vincent, Rabbat,
+  LeCun, and Ballas]{assran2023ijepa}
+Mahmoud Assran, Quentin Duval, Ishan Misra, Piotr Bojanowski, Pascal Vincent,
+  Michael Rabbat, Yann LeCun, and Nicolas Ballas.
+\newblock Self-supervised learning from images with a joint-embedding
+  predictive architecture.
+\newblock In \emph{Proceedings of the IEEE/CVF Conference on Computer Vision
+  and Pattern Recognition (CVPR)}, pages 15619--15629, 2023.
+\newblock \doi{10.1109/CVPR52729.2023.01499}.
+\newblock URL \url{https://arxiv.org/abs/2301.08243}.
+
+\bibitem[Backhoff-Veraguas et~al.(2017)Backhoff-Veraguas, Beiglb{\"o}ck, Lin,
+  and Zalashko]{backhoff2017causal}
+Julio Backhoff-Veraguas, Mathias Beiglb{\"o}ck, Yiqing Lin, and Anastasiia
+  Zalashko.
+\newblock Causal transport in discrete time and applications.
+\newblock \emph{SIAM Journal on Optimization}, 27\penalty0 (4):\penalty0
+  2528--2562, 2017.
+\newblock \doi{10.1137/16M1081887}.
+\newblock URL \url{https://arxiv.org/abs/1606.04062}.
+
+\bibitem[Backhoff-Veraguas et~al.(2020)Backhoff-Veraguas, Bartl, Beiglb{\"o}ck,
+  and Eder]{backhoff2020adapted}
+Julio Backhoff-Veraguas, Daniel Bartl, Mathias Beiglb{\"o}ck, and Manu Eder.
+\newblock Adapted {W}asserstein distances and stability in mathematical
+  finance.
+\newblock \emph{Finance and Stochastics}, 24\penalty0 (3):\penalty0 601--632,
+  2020.
+\newblock \doi{10.1007/s00780-020-00426-3}.
+
+\bibitem[Balestriero and LeCun(2025)]{balestriero2025lejepa}
+Randall Balestriero and Yann LeCun.
+\newblock {LeJEPA}: Provable and scalable self-supervised learning without the
+  heuristics, 2025.
+\newblock URL \url{https://arxiv.org/abs/2511.08544}.
+\newblock arXiv:2511.08544.
+
+\bibitem[Baltussen et~al.(2021)Baltussen, Da, Lammers, and
+  Martens]{baltussen2021hedging}
+Guido Baltussen, Zhi Da, Sten Lammers, and Martin Martens.
+\newblock Hedging demand and market intraday momentum.
+\newblock \emph{Journal of Financial Economics}, 142\penalty0 (1):\penalty0
+  377--403, 2021.
+\newblock \doi{10.1016/j.jfineco.2021.04.034}.
+
+\bibitem[Bardes et~al.(2022)Bardes, Ponce, and LeCun]{bardes2022vicreg}
+Adrien Bardes, Jean Ponce, and Yann LeCun.
+\newblock {VICReg}: Variance-invariance-covariance regularization for
+  self-supervised learning.
+\newblock In \emph{International Conference on Learning Representations
+  (ICLR)}, 2022.
+\newblock URL \url{https://arxiv.org/abs/2105.04906}.
+
+\bibitem[Bardes et~al.(2024)Bardes, Garrido, Ponce, Chen, Rabbat, LeCun,
+  Assran, and Ballas]{bardes2024vjepa}
+Adrien Bardes, Quentin Garrido, Jean Ponce, Xinlei Chen, Michael Rabbat, Yann
+  LeCun, Mahmoud Assran, and Nicolas Ballas.
+\newblock Revisiting feature prediction for learning visual representations
+  from video, 2024.
+\newblock URL \url{https://arxiv.org/abs/2404.08471}.
+\newblock arXiv:2404.08471.
+
+\bibitem[Bayer et~al.(2016)Bayer, Friz, and Gatheral]{bayer2016pricing}
+Christian Bayer, Peter Friz, and Jim Gatheral.
+\newblock Pricing under rough volatility.
+\newblock \emph{Quantitative Finance}, 16\penalty0 (6):\penalty0 887--904,
+  2016.
+\newblock \doi{10.1080/14697688.2015.1099717}.
+
+\bibitem[Chevyrev and Kormilitzin(2016)]{chevyrev2016primer}
+Ilya Chevyrev and Andrey Kormilitzin.
+\newblock A primer on the signature method in machine learning, 2016.
+\newblock URL \url{https://arxiv.org/abs/1603.03788}.
+\newblock arXiv:1603.03788.
+
+\bibitem[Corbetta et~al.(2019)Corbetta, Cohort, Laachir, and
+  Martini]{corbetta2019robust}
+Jacopo Corbetta, Pierre Cohort, Ismail Laachir, and Claude Martini.
+\newblock Robust calibration and arbitrage-free interpolation of {SSVI} slices.
+\newblock \emph{Decisions in Economics and Finance}, 42\penalty0 (2):\penalty0
+  665--677, 2019.
+\newblock \doi{10.1007/s10203-019-00255-w}.
+\newblock URL \url{https://arxiv.org/abs/1804.04924}.
+
+\bibitem[Corsi(2009)]{corsi2009har}
+Fulvio Corsi.
+\newblock A simple approximate long-memory model of realized volatility.
+\newblock \emph{Journal of Financial Econometrics}, 7\penalty0 (2):\penalty0
+  174--196, 2009.
+\newblock \doi{10.1093/jjfinec/nbp001}.
+
+\bibitem[Das and Chaudhari(2026)]{das2026polarreg}
+Richeek Das and Pratik Chaudhari.
+\newblock {LeJEPA} features are not isotropic, and should not be, 2026.
+\newblock URL \url{https://arxiv.org/abs/2611.31216}.
+\newblock arXiv:2611.31216.
+
+\bibitem[Dupire(1994)]{dupire1994pricing}
+Bruno Dupire.
+\newblock Pricing with a smile.
+\newblock \emph{Risk}, 7\penalty0 (1):\penalty0 18--20, 1994.
+
+\bibitem[Eckstein and Pammer(2024)]{eckstein2024computational}
+Stephan Eckstein and Gudmund Pammer.
+\newblock Computational methods for adapted optimal transport.
+\newblock \emph{The Annals of Applied Probability}, 34\penalty0 (1A):\penalty0
+  675--713, 2024.
+\newblock \doi{10.1214/23-AAP1973}.
+\newblock URL \url{https://arxiv.org/abs/2203.05005}.
+
+\bibitem[Ennadir et~al.(2025)Ennadir, Golkar, and Sarra]{ennadir2025tsjepa}
+Sofiane Ennadir, Siavash Golkar, and Leopoldo Sarra.
+\newblock Joint embeddings go temporal, 2025.
+\newblock URL \url{https://arxiv.org/abs/2509.25449}.
+\newblock arXiv:2509.25449.
+
+\bibitem[Epps and Pulley(1983)]{epps1983test}
+T.~W. Epps and L.~B. Pulley.
+\newblock A test for normality based on the empirical characteristic function.
+\newblock \emph{Biometrika}, 70\penalty0 (3):\penalty0 723--726, 1983.
+\newblock \doi{10.1093/biomet/70.3.723}.
+
+\bibitem[Fedus et~al.(2022)Fedus, Zoph, and Shazeer]{fedus2022switch}
+William Fedus, Barret Zoph, and Noam Shazeer.
+\newblock Switch transformers: Scaling to trillion parameter models with simple
+  and efficient sparsity.
+\newblock \emph{Journal of Machine Learning Research}, 23\penalty0
+  (120):\penalty0 1--39, 2022.
+
+\bibitem[Feng et~al.(2026)Feng, Liao, Ng, and Liang]{feng2026jepa_ts}
+Yutong Feng, Bowen Liao, See~Kiong Ng, and Yuxuan Liang.
+\newblock Does joint-embedding predictive architecture pretraining help time
+  series forecasting?, 2026.
+\newblock URL \url{https://arxiv.org/abs/2609.31680}.
+\newblock arXiv:2609.31680.
+
+\bibitem[Gatheral and Jacquier(2014)]{gatheral2014ssvi}
+Jim Gatheral and Antoine Jacquier.
+\newblock Arbitrage-free {SVI} volatility surfaces.
+\newblock \emph{Quantitative Finance}, 14\penalty0 (1):\penalty0 59--71, 2014.
+\newblock \doi{10.1080/14697688.2013.819986}.
+
+\bibitem[Gatheral et~al.(2018)Gatheral, Jaisson, and
+  Rosenbaum]{gatheral2018rough}
+Jim Gatheral, Thibault Jaisson, and Mathieu Rosenbaum.
+\newblock Volatility is rough.
+\newblock \emph{Quantitative Finance}, 18\penalty0 (6):\penalty0 933--949,
+  2018.
+\newblock \doi{10.1080/14697688.2017.1393551}.
+
+\bibitem[Grill et~al.(2020)Grill, Strub, Altch{\'e}, Tallec, Richemond,
+  Buchatskaya, Doersch, Avila~Pires, Guo, Gheshlaghi~Azar, Piot, Kavukcuoglu,
+  Munos, and Valko]{grill2020byol}
+Jean-Bastien Grill, Florian Strub, Florent Altch{\'e}, Corentin Tallec,
+  Pierre~H. Richemond, Elena Buchatskaya, Carl Doersch, Bernardo Avila~Pires,
+  Zhaohan~Daniel Guo, Mohammad Gheshlaghi~Azar, Bilal Piot, Koray Kavukcuoglu,
+  R{\'e}mi Munos, and Michal Valko.
+\newblock Bootstrap your own latent: A new approach to self-supervised
+  learning.
+\newblock In \emph{Advances in Neural Information Processing Systems
+  (NeurIPS)}, volume~33, pages 21271--21284, 2020.
+\newblock URL \url{https://arxiv.org/abs/2006.07733}.
+
+\bibitem[Gu and Dao(2024)]{gu2024mamba}
+Albert Gu and Tri Dao.
+\newblock Mamba: Linear-time sequence modeling with selective state spaces.
+\newblock In \emph{First Conference on Language Modeling (COLM)}, 2024.
+\newblock URL \url{https://arxiv.org/abs/2312.00752}.
+
+\bibitem[Gu et~al.(2022)Gu, Gupta, Goel, and R{\'e}]{gu2022s4d}
+Albert Gu, Ankit Gupta, Karan Goel, and Christopher R{\'e}.
+\newblock On the parameterization and initialization of diagonal state space
+  models.
+\newblock In \emph{Advances in Neural Information Processing Systems
+  (NeurIPS)}, volume~35, 2022.
+\newblock URL \url{https://arxiv.org/abs/2206.11893}.
+
+\bibitem[Gunasingam and Wong(2025)]{gunasingam2025gaussian_aw2}
+Madhu Gunasingam and Ting-Kam~Leonard Wong.
+\newblock Adapted optimal transport between {G}aussian processes in discrete
+  time.
+\newblock \emph{Electronic Communications in Probability}, 30:\penalty0 1--14,
+  2025.
+\newblock \doi{10.1214/25-ECP669}.
+\newblock URL \url{https://arxiv.org/abs/2404.06625}.
+
+\bibitem[Hendriks and Martini(2019)]{hendriks2019extended}
+Sebastien Hendriks and Claude Martini.
+\newblock The extended {SSVI} volatility surface.
+\newblock \emph{Journal of Computational Finance}, 22\penalty0 (5):\penalty0
+  25--39, 2019.
+\newblock \doi{10.21314/JCF.2019.365}.
+
+\bibitem[Holm(1979)]{holm1979simple}
+Sture Holm.
+\newblock A simple sequentially rejective multiple test procedure.
+\newblock \emph{Scandinavian Journal of Statistics}, 6\penalty0 (2):\penalty0
+  65--70, 1979.
+\newblock URL \url{https://www.jstor.org/stable/4615733}.
+
+\bibitem[Iancu(2026)]{iancu2026sparsejepa}
+Andrei-Anton Iancu.
+\newblock Do sparse {JEPAs} simplify intraday market dynamics? {A} controlled
+  study of representation accessibility and forecast value, 2026.
+\newblock Working paper, 14 September 2026; repository at
+  \url{https://github.com/iancuuandrei/sparse-fin-jepa}.
+
+\bibitem[Kuang et~al.(2026{\natexlab{a}})Kuang, Dagade, Le~Lidec, Maes,
+  Balestriero, and LeCun]{kuang2026lpwm}
+Yilun Kuang, Yash Dagade, Quentin Le~Lidec, Lucas Maes, Randall Balestriero,
+  and Yann LeCun.
+\newblock {LpWM}: A case for sparse representations in world models,
+  2026{\natexlab{a}}.
+\newblock URL \url{https://arxiv.org/abs/2608.22764}.
+\newblock arXiv:2608.22764.
+
+\bibitem[Kuang et~al.(2026{\natexlab{b}})Kuang, Dagade, Rudner, Balestriero,
+  and LeCun]{kuang2026rectified}
+Yilun Kuang, Yash Dagade, Tim G.~J. Rudner, Randall Balestriero, and Yann
+  LeCun.
+\newblock Rectified {LpJEPA}: Joint-embedding predictive architectures with
+  sparse and maximum-entropy representations, 2026{\natexlab{b}}.
+\newblock URL \url{https://arxiv.org/abs/2602.01456}.
+\newblock arXiv:2602.01456; ICML 2026.
+
+\bibitem[K{\"u}nsch(1989)]{kunsch1989jackknife}
+Hans~R. K{\"u}nsch.
+\newblock The jackknife and the bootstrap for general stationary observations.
+\newblock \emph{The Annals of Statistics}, 17\penalty0 (3):\penalty0
+  1217--1241, 1989.
+\newblock \doi{10.1214/aos/1176347265}.
+
+\bibitem[Kyle and Obizhaeva(2016)]{kyle2016microstructure}
+Albert~S. Kyle and Anna~A. Obizhaeva.
+\newblock Market microstructure invariance: Empirical hypotheses.
+\newblock \emph{Econometrica}, 84\penalty0 (4):\penalty0 1345--1404, 2016.
+\newblock \doi{10.3982/ECTA10486}.
+
+\bibitem[LeCun(2022)]{lecun2022path}
+Yann LeCun.
+\newblock A path towards autonomous machine intelligence, 2022.
+\newblock URL \url{https://openreview.net/forum?id=BZ5a1r-kVsf}.
+\newblock OpenReview position paper, June 2022.
+
+\bibitem[Li et~al.(2021)Li, Kovachki, Azizzadenesheli, Liu, Bhattacharya,
+  Stuart, and Anandkumar]{li2021fno}
+Zongyi Li, Nikola Kovachki, Kamyar Azizzadenesheli, Burigede Liu, Kaushik
+  Bhattacharya, Andrew Stuart, and Anima Anandkumar.
+\newblock Fourier neural operator for parametric partial differential
+  equations.
+\newblock In \emph{International Conference on Learning Representations
+  (ICLR)}, 2021.
+\newblock URL \url{https://arxiv.org/abs/2010.08895}.
+
+\bibitem[Loshchilov and Hutter(2019)]{loshchilov2019adamw}
+Ilya Loshchilov and Frank Hutter.
+\newblock Decoupled weight decay regularization.
+\newblock In \emph{International Conference on Learning Representations
+  (ICLR)}, 2019.
+\newblock URL \url{https://arxiv.org/abs/1711.05101}.
+
+\bibitem[Mallat(2012)]{mallat2012scattering}
+St{\'e}phane Mallat.
+\newblock Group invariant scattering.
+\newblock \emph{Communications on Pure and Applied Mathematics}, 65\penalty0
+  (10):\penalty0 1331--1398, 2012.
+\newblock \doi{10.1002/cpa.21413}.
+
+\bibitem[Merchant et~al.(2026)Merchant, Guthrie, Mahns, Balestriero, and
+  Levy]{merchant2026market1t}
+Humzah Merchant, Alec Guthrie, Simon Mahns, Randall Balestriero, and Bradford
+  Levy.
+\newblock Towards financial world modeling, 2026.
+\newblock URL \url{https://arxiv.org/abs/2610.09048}.
+\newblock arXiv:2610.09048.
+
+\bibitem[Roy and Vetterli(2007)]{roy2007effective}
+Olivier Roy and Martin Vetterli.
+\newblock The effective rank: A measure of effective dimensionality.
+\newblock In \emph{Proceedings of the 15th European Signal Processing
+  Conference (EUSIPCO)}, pages 606--610, 2007.
+
+\bibitem[Scheffer et~al.(2009)Scheffer, Bascompte, Brock, Brovkin, Carpenter,
+  Dakos, Held, van Nes, Rietkerk, and Sugihara]{scheffer2009early}
+Marten Scheffer, Jordi Bascompte, William~A. Brock, Victor Brovkin, Stephen~R.
+  Carpenter, Vasilis Dakos, Hermann Held, Egbert~H. van Nes, Max Rietkerk, and
+  George Sugihara.
+\newblock Early-warning signals for critical transitions.
+\newblock \emph{Nature}, 461\penalty0 (7260):\penalty0 53--59, 2009.
+\newblock \doi{10.1038/nature08227}.
+
+\bibitem[Tripura and Chakraborty(2023)]{tripura2023wno}
+Tapas Tripura and Souvik Chakraborty.
+\newblock Wavelet neural operator for solving parametric partial differential
+  equations in computational mechanics problems.
+\newblock \emph{Computer Methods in Applied Mechanics and Engineering},
+  404:\penalty0 115783, 2023.
+\newblock \doi{10.1016/j.cma.2022.115783}.
+
+\bibitem[Wang(2026)]{wang2026finjepa}
+Yihan Wang.
+\newblock {Fin-JEPA}: Joint-embedding predictive representation learning for
+  financial time series, 2026.
+\newblock URL
+  \url{https://papers.ssrn.com/sol3/papers.cfm?abstract_id=6855118}.
+\newblock SSRN working paper 6855118.
+
+\end{thebibliography}

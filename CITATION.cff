@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-title: "NAVL-AW-JEPA: No-Arbitrage Volatility-Liquidity Adapted-Wasserstein World Model"
+title: "When Anti-Collapse Regularization Backfires: Path Dependence, Learned Covariance, and Scale Calibration in Probabilistic JEPA"
 message: "If you use this software or benchmark suite, please cite it using the metadata below."
 type: software
 authors:
@@ -8,8 +8,8 @@ authors:
 repository-code: "https://github.com/iancuuandrei/fin-jepa"
 url: "https://github.com/iancuuandrei/fin-jepa"
 license: MIT
-version: "0.2.0"
-date-released: "2026-12-01"
+version: "0.3.0"
+date-released: "2026-12-17"
 keywords:
   - joint-embedding-predictive-architecture
   - implied-volatility-surface
