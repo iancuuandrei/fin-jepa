@@ -7,7 +7,7 @@
 
 ## 1. Zero-Dollar Dual-Market Data Architecture
 
-To prove cross-market generalization across both **24/7 crypto derivatives** and **US equity index options** at **USD 0 out-of-pocket cost**, `fin-jepa` supports two independent, symmetrically compiled ingestion pipelines:
+To evaluate cross-market behavior across both **24/7 crypto derivatives** and **US equity index microstructure** at **USD 0 out-of-pocket cost**, `fin-jepa` supports two independent, symmetrically compiled ingestion pipelines:
 
 | Track | Source | Granularity & Schemas | Out-of-Pocket Cost | Role |
 |---|---|---|---|---|
@@ -51,7 +51,7 @@ Every compiled memmap shard (`manifest.json`) enforces three explicit causality 
 ### Zero Intra-Shard Normalization Leakage
 
 Traditional ETL pipelines normalize features using full-file `mean`, `std`, or `median`—silently leaking late-month volatility shocks into early-month features—and use `bfill()` on leading missing prices. `fin-jepa` **strictly forbids** both:
-- All price and spread fills are strictly forward-only (`ffill`), resetting log-returns to `0.0` across multi-bar outage/overnight gaps.
+- All sub-bar mid-prices and spreads carry forward strictly causally (`ffill`) until the next quote while log-return lookbacks are capped at `max_gap_steps = sub_steps` (`1` bar, resetting log-returns to `0.0` across longer outage/overnight gaps); bars with zero trades are marked `0` in `valid_bar_mask` and excluded from all contiguous 68-bar origins.
 - All microstructure scalers use **causal exponential moving averages** (`causal_ema_abs_scale`, `causal_ema_zscore`) where bar $`t`$ depends strictly on bars $`0 \dots t`$.
 - Verified directly by [`test_strictly_causal_normalization_has_zero_future_leakage`](../tests/test_preemptive_hardening.py): injecting a 100x flash crash into bars `[40..79]` leaves bars `[0..39]` **bit-for-bit identical**.
 
@@ -72,15 +72,15 @@ Train, Validation, and Test batchers share the exact same GPU VRAM tensors via z
 
 ### Walk-Forward Expanding Protocol & Statistical Inference
 
-- **US Equity Splits (OPRA + ITCH):** DST-aware US Regular Trading Hours (`09:30–16:00 ET`, `78` bars/day, `19,656` bars/year) compacted with exact per-bar `bar_timestamps_ms.bin` (dropping holidays and trailing half-day dead bars, resetting returns at `09:30 ET` open) and weekend-safe purged chronological splits (`end_keys < val_start_key < test_start_key`).
-- **Crypto Splits (Deribit + Binance):** Chronological purged splits across 2024–2025 BTC + ETH shards (`288` bars/day, `105,120` bars/year) with OOS validation checkpoint selection (`.best.pt` strictly by post-warmup `val_surf + val_liq`, evaluated inside `torch.random.fork_rng` so validation never perturbs training RNG).
-- **Hypothesis Testing:** C++20 fold-stratified 5-day moving-block bootstrap (`10,000` replicates) with Holm–Bonferroni multiple-comparison correction across predeclared ablations.
+- **US Equity Splits (`SPY + QQQ`, separate 9-model v3 liquidity study):** DST-aware US Regular Trading Hours (`09:30–16:00 ET`, `78` bars/day, `19,656` bars/year; `6,594` bars/asset after removing 36 post-early-close Nov 29 bars) compacted with exact per-bar `bar_timestamps_ms.bin` (`9,656` train / `1,824` val / `1,306` test origins with 96-bar purge). The 9 v3 equities runs (`micro_only`, `B = 512`, `1,000` steps) evaluate validation-MSE checkpoints (`best.pt`, audited every 100 steps) exhaustively across all `1,306` test origins.
+- **Crypto Splits (`BTC + ETH`, primary 49-model benchmark):** Chronological purged splits across 36 monthly shards (Jan 1, 2024–Jun 30, 2025; `288` bars/day, `105,120` bars/year; `235,910` train / `47,030` val / `31,480` test origins with 96-bar / 8-hour purge). Exploratory validation uses `--validation-only` and `--eval-split val` (`2,048` windows); final test evaluation uses `--strict-paper --eval-split test` on `4,096` evenly strided chronological test windows evaluating final step-3,750 checkpoints (`*.resume.pt` via `--prefer-final`).
+- **Hypothesis Testing:** C++20 4-fold chronologically stratified moving-block bootstrap (`10,000` replicates, block length `b = 15` sampled windows $\approx 57.6$ bars $\approx 4.8$ hours on `4,096` UTC-interleaved BTC+ETH test windows) with per-metric Holm–Bonferroni multiple-comparison correction across `48` comparators against the pre-specified single primary checkpoint (`High → Low` Seed 29).
 
 ---
 
 ## 5. Fault-Tolerant Pause/Resume & Checkpoint Integrity Contract
 
 1. **Atomic Writes Everywhere:** All JSON ledgers, binary memmap arrays, `manifest.json` (written **last**), and PyTorch `.resume.pt` / `.best.pt` checkpoints use sibling temp files + `flush()` + `os.fsync()` + `os.replace()`.
-2. **Fail-Closed Verification:** Every checkpoint writes a SHA-256 `.receipt.json` and embeds the canonical SHA-256 of the `ModelConfig`. Corrupted files raise `CheckpointDigestMismatchError`; mismatched ablation configs raise `ConfigMismatchError`.
+2. **Fail-Closed Verification:** Every checkpoint writes a SHA-256 `.receipt.json` and embeds the canonical SHA-256 of the `ModelConfig`. Corrupted files raise `CheckpointDigestMismatchError`; mismatched configs raise `ConfigMismatchError`. Note that SHA-256 receipts guarantee **artifact integrity** (preventing corruption or silent swaps), while workflow separation (`--validation-only`, `--eval-split val` vs. `--eval-split test`) prevents premature test-set access.
 3. **Bit-Close Pause/Resume Equivalence:** Every checkpoint captures Python `random`, NumPy, PyTorch CPU/CUDA, and batcher `torch.Generator` states + optimizer moments + EMA target weights. Verified in [`tests/test_resilience_and_resume.py`](../tests/test_resilience_and_resume.py) and [`tests/test_preemptive_hardening.py`](../tests/test_preemptive_hardening.py) (`atol=1e-6`).
 4. **Colab Credit Protection:** `PauseSignalGuard` catches `SIGINT`/`SIGTERM`, `--max-minutes` and `--session-steps` exit cleanly before preemption, a NaN circuit breaker (`--max-consecutive-nan 5`) stops diverged runs immediately, and Notebook 02 executes `os.sync()` + `drive.flush_and_unmount()` prior to `google.colab.runtime.unassign()`.

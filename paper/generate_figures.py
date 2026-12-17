@@ -1,15 +1,18 @@
-"""Generate all publication-grade vector PDF figures for the revised cs.LG Fin-JEPA paper.
+"""Generate all publication-grade vector PDF figures for the revised Fin-JEPA manuscript.
 
-Reads 100% real archived artifacts directly from ``results/``:
-- ``results/confirmatory_test/paper_results.json`` (49 models, 4,096 untouched test windows)
+Reads archived experimental artifacts directly from ``results/`` (zero model training):
+- ``results/confirmatory_test/paper_results.json`` (49 models, 4,096 test windows)
 - ``results/crypto_v3_trajectories.json`` (29 complete A100 step-by-step training logs)
-- ``results/equities_liquidity_v1.json`` (3-seed SPY+QQQ microstructure benchmark)
-- ``results/synthetic_stability/objective_controls_cpu/`` (520 CPU runs)
+- ``results/equities_liquidity_v1.json`` (3-seed SPY+QQQ micro-only benchmark, B=512)
+- ``results/synthetic_stability/objective_controls_cpu/`` (520 CPU control runs)
+And computes exact analytical + discrete quadrature curves for Figure 4 directly from
+the implemented ``SIGRegLoss`` (K=17, t_max=5, Delta_t=0.625) and ``PolarRegLoss`` formulas.
 """
 
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections import defaultdict
 from pathlib import Path
@@ -20,6 +23,8 @@ matplotlib.use("Agg")
 import matplotlib.patches as mpatches
 import matplotlib.pyplot as plt
 import numpy as np
+from scipy.special import gamma as gamma_fn
+from scipy.special import jv
 
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "results"
@@ -41,19 +46,19 @@ plt.rcParams.update(
         "font.family": "serif",
         "font.serif": ["Times New Roman", "DejaVu Serif", "Computer Modern Roman"],
         "mathtext.fontset": "cm",
-        "font.size": 8.5,
-        "axes.titlesize": 9.2,
+        "font.size": 8.4,
+        "axes.titlesize": 8.9,
         "axes.titleweight": "bold",
-        "axes.labelsize": 8.5,
-        "xtick.labelsize": 7.8,
-        "ytick.labelsize": 7.8,
-        "legend.fontsize": 7.1,
+        "axes.labelsize": 8.2,
+        "xtick.labelsize": 7.5,
+        "ytick.labelsize": 7.5,
+        "legend.fontsize": 6.8,
         "axes.spines.top": False,
         "axes.spines.right": False,
         "axes.grid": True,
-        "grid.alpha": 0.25,
+        "grid.alpha": 0.24,
         "grid.linestyle": "--",
-        "grid.linewidth": 0.6,
+        "grid.linewidth": 0.55,
         "pdf.fonttype": 42,
         "ps.fonttype": 42,
         "savefig.bbox": "tight",
@@ -79,12 +84,12 @@ def load_test_groups() -> tuple[dict[str, list[dict]], dict[str, dict]]:
 
 
 def make_fig1(groups: dict[str, list[dict]]) -> None:
-    """Fig 1: Three-Regime Phase Diagram and HAR Skip Masking Trap (4,096 Test Windows)."""
+    """Fig 1: Observed Regularization Regimes and Full-Head vs Frozen-Probe Divergence."""
     fig, (ax1, ax2) = plt.subplots(
         1, 2, figsize=(7.2, 3.2), gridspec_kw={"width_ratios": [1.34, 1.0]}
     )
 
-    # Non-overlapping shaded regime zones
+    # Shaded empirical regime regions
     ax1.add_patch(
         mpatches.FancyBboxPatch(
             (0.6, 0.038),
@@ -98,8 +103,8 @@ def make_fig1(groups: dict[str, list[dict]]) -> None:
     )
     ax1.add_patch(
         mpatches.FancyBboxPatch(
-            (56.2, 0.038),
-            7.2,
+            (55.0, 0.038),
+            8.4,
             0.115,
             boxstyle="round,pad=0.25",
             facecolor=C_RED,
@@ -120,18 +125,18 @@ def make_fig1(groups: dict[str, list[dict]]) -> None:
     )
     ax1.text(
         1.4,
-        0.044,
+        0.351,
         "Sub-critical\ncollapse",
-        fontsize=6.9,
+        fontsize=6.8,
         color=C_RED,
         fontweight="bold",
-        va="bottom",
+        va="top",
     )
     ax1.text(
-        63.1,
+        63.0,
         0.044,
-        "Isotropic\nnoise-wash",
-        fontsize=6.9,
+        "High-rank,\nlow-probe",
+        fontsize=6.8,
         color=C_RED,
         fontweight="bold",
         ha="right",
@@ -140,8 +145,8 @@ def make_fig1(groups: dict[str, list[dict]]) -> None:
     ax1.text(
         48.7,
         0.351,
-        "Non-isotropic sweet spot",
-        fontsize=6.9,
+        "High-rank, high-probe",
+        fontsize=6.8,
         color=C_GREEN,
         fontweight="bold",
         ha="center",
@@ -157,22 +162,22 @@ def make_fig1(groups: dict[str, list[dict]]) -> None:
             (-8, 2),
             "right",
         ),
-        ("v3_stab_polar32_high_low", "High$\\to$Low Polar 3/2", C_GREEN, "s", (-1, -15), "center"),
-        ("v3_stab_noreg_ou_fixed_cov", "NoReg (Fixed OU)", C_TEAL, "^", (0, 10), "center"),
+        ("v3_stab_polar32_high_low", "High$\\to$Low Polar 3/2", C_GREEN, "s", (4, -17), "center"),
+        ("v3_stab_noreg_ou_fixed_cov", "NoReg (Fixed OU)", C_TEAL, "^", (0, 12), "center"),
         (
             "v3_stab_polar32_ou_fixed_cov_gratio005",
-            "Polar 3/2 $\\gamma{=}.05$\n(Fixed OU)",
+            "Polar 3/2 $\\gamma_0{=}.05$\n(Fixed OU)",
             C_TEAL,
             "D",
-            (6, -15),
+            (7, -17),
             "left",
         ),
-        ("v3_a1_noreg", "NoReg\n(OU-GMM)", C_GRAY, "o", (-6, 12), "center"),
-        ("v3_stab_sigreg_gratio030", "SIGReg $\\gamma{=}0.30^*$", C_BLUE, "P", (6, 6), "left"),
+        ("v3_a1_noreg", "NoReg\n(OU-GMM)", C_GRAY, "o", (-11, 17), "center"),
+        ("v3_stab_sigreg_gratio030", "SIGReg $\\gamma_0{=}.30^*$", C_BLUE, "P", (5, 4), "left"),
         ("v3_stab_polar32_low_high", "Low$\\to$High Polar 3/2", C_AMBER, "v", (7, -2), "left"),
         (
             "v3_stab_polar32_gratio005",
-            "Polar 3/2 $\\gamma{=}.05$ (OU)",
+            "Polar 3/2 $\\gamma_0{=}.05$ (OU)",
             C_RED,
             "X",
             (6, -1),
@@ -180,10 +185,10 @@ def make_fig1(groups: dict[str, list[dict]]) -> None:
         ),
         (
             "v3_a1_sigreg",
-            "SIGReg $\\lambda{=}0.05$\n($\\gamma{=}16$)",
+            "SIGReg $\\lambda{=}0.05$\n($\\gamma_0{\\approx}16$)",
             C_RED,
             "X",
-            (-6, 12),
+            (-6, 13),
             "right",
         ),
     ]
@@ -207,7 +212,7 @@ def make_fig1(groups: dict[str, list[dict]]) -> None:
             (mx, my),
             xytext=(dx, dy),
             textcoords="offset points",
-            fontsize=6.7,
+            fontsize=6.6,
             color=col,
             ha=ha,
             va="center",
@@ -215,7 +220,7 @@ def make_fig1(groups: dict[str, list[dict]]) -> None:
             zorder=5,
         )
 
-    # Order hysteresis arrow
+    # Path-dependence arrow
     lx, ly = means["v3_stab_polar32_low_high"]
     hx, hy = means["v3_stab_polar32_high_low"]
     ax1.annotate(
@@ -228,8 +233,8 @@ def make_fig1(groups: dict[str, list[dict]]) -> None:
     ax1.text(
         35.0,
         0.194,
-        "Same $\\Sigma\\lambda$,\nfront-loaded",
-        fontsize=6.4,
+        "Matched $\\Sigma\\lambda$,\nfront-loaded",
+        fontsize=6.3,
         color=C_GREEN,
         ha="center",
         va="center",
@@ -241,17 +246,17 @@ def make_fig1(groups: dict[str, list[dict]]) -> None:
     ax1.set_ylim(0.035, 0.365)
     ax1.set_xticks([0, 16, 32, 48, 64])
     ax1.set_xlabel("Effective Representation Rank $r_{\\mathrm{eff}}(Z_t)$ (max 64)")
-    ax1.set_ylabel("Frozen-$z_t$ Linear Probe Spread $R^2$")
-    ax1.set_title("(a) Three-Regime Law (Confirmatory Test, 3 Seeds)")
+    ax1.set_ylabel("Frozen-$z_t$ Ridge Probe Spread $R^2$")
+    ax1.set_title("(a) Observed Regularization Regimes (Test, 3 Seeds)")
 
-    # Panel (b): End-to-End vs Frozen-z_t Linear Probe (extra bottom padding for legend)
+    # Panel (b): Full Head vs Frozen-z_t Ridge Probe
     bar_rows = [
         ("polar_naive", "v3_stab_polar_naive005", C_GREEN),
         ("High$\\to$Low\nPolar 3/2", "v3_stab_polar32_high_low", C_GREEN),
-        ("Polar $\\gamma{=}.05$\n(Fixed OU)", "v3_stab_polar32_ou_fixed_cov_gratio005", C_TEAL),
+        ("Polar $\\gamma_0{=}.05$\n(Fixed OU)", "v3_stab_polar32_ou_fixed_cov_gratio005", C_TEAL),
         ("Low$\\to$High\nPolar 3/2", "v3_stab_polar32_low_high", C_AMBER),
-        ("Polar $\\gamma{=}.05$\n(OU-GMM)", "v3_stab_polar32_gratio005", C_RED),
-        ("SIGReg $\\lambda{=}.05$\n($\\gamma{=}16$)", "v3_a1_sigreg", C_RED),
+        ("Polar $\\gamma_0{=}.05$\n(OU-GMM)", "v3_stab_polar32_gratio005", C_RED),
+        ("SIGReg $\\lambda{=}.05$\n($\\gamma_0{\\approx}16$)", "v3_a1_sigreg", C_RED),
     ]
     y = np.arange(len(bar_rows))
     h = 0.35
@@ -271,7 +276,7 @@ def make_fig1(groups: dict[str, list[dict]]) -> None:
         edgecolor=cols,
         lw=0.8,
         error_kw=dict(lw=0.8, capsize=2, ecolor=C_GRAY),
-        label="End-to-End (w/ HAR skip)",
+        label="Full Head (w/ HAR skip)",
     )
     ax2.barh(
         y + h / 2,
@@ -292,7 +297,7 @@ def make_fig1(groups: dict[str, list[dict]]) -> None:
                 fm + 0.011,
                 y[i] - 0.04,
                 f"gap {gap:+.2f}",
-                fontsize=6.6,
+                fontsize=6.5,
                 color=C_RED,
                 va="center",
                 fontweight="bold",
@@ -302,18 +307,18 @@ def make_fig1(groups: dict[str, list[dict]]) -> None:
                 max(fm, pm) + 0.011,
                 y[i] - 0.02,
                 f"{pm:+.2f}",
-                fontsize=6.6,
+                fontsize=6.5,
                 color=C_GRAY,
                 va="center",
             )
 
     ax2.set_yticks(y)
-    ax2.set_yticklabels([r[0] for r in bar_rows], fontsize=7.1)
+    ax2.set_yticklabels([r[0] for r in bar_rows], fontsize=7.0)
     ax2.set_ylim(len(bar_rows) + 0.65, -0.55)
     ax2.set_xlim(0.0, 0.425)
-    ax2.set_xlabel("Out-of-Sample Spread $R^2$ (Confirmatory Test)")
-    ax2.set_title("(b) HAR Skip Masks Latent Degradation")
-    ax2.legend(loc="lower right", frameon=True, framealpha=0.95, edgecolor=C_LGRAY, fontsize=6.8)
+    ax2.set_xlabel("Out-of-Sample Spread $R^2$ (Test)")
+    ax2.set_title("(b) Full Head vs. Frozen-$z_t$ Probe")
+    ax2.legend(loc="lower right", frameon=True, framealpha=0.95, edgecolor=C_LGRAY, fontsize=6.7)
 
     fig.tight_layout(w_pad=1.5)
     fig.savefig(FIG_DIR / "fig1_three_regime_phase.pdf")
@@ -321,7 +326,7 @@ def make_fig1(groups: dict[str, list[dict]]) -> None:
 
 
 def make_fig2(groups: dict[str, list[dict]], trajs: dict[str, dict]) -> None:
-    """Fig 2: Real 9.74M-Param Equal-Exposure Order Hysteresis (3 Seeds)."""
+    """Fig 2: Real 9.74M-Param Equal-Exposure Path Dependence (3 Seeds)."""
     fig, (ax1, ax2, ax3) = plt.subplots(
         1, 3, figsize=(7.2, 2.65), gridspec_kw={"width_ratios": [1.15, 1.15, 1.0]}
     )
@@ -360,31 +365,40 @@ def make_fig2(groups: dict[str, list[dict]], trajs: dict[str, dict]) -> None:
         )
 
     ax1.annotate(
-        "Late shock\namplifies cone\n(min 2.17)",
-        xy=(480, 2.3),
-        xytext=(2250, 2.5),
-        fontsize=6.4,
+        "Late increase\ndips rank\n(min 2.15–2.19)",
+        xy=(460, 2.3),
+        xytext=(2380, 1.0),
+        fontsize=6.1,
         color=C_RED,
         fontweight="bold",
+        va="bottom",
+        bbox=dict(boxstyle="round,pad=0.18", fc="white", ec="none", alpha=0.88),
         arrowprops=dict(arrowstyle="->", color=C_RED, lw=0.85),
     )
-    ax1.text(150, 56.5, "S1", ha="center", fontsize=6.7, color=C_GRAY, fontweight="bold")
-    ax1.text(450, 56.5, "S2", ha="center", fontsize=6.7, color=C_GRAY, fontweight="bold")
-    ax1.text(2200, 56.5, "Common ($\\gamma{=}0.25$)", ha="center", fontsize=6.7, color=C_GRAY)
+    ax1.text(150, 56.5, "S1", ha="center", fontsize=6.6, color=C_GRAY, fontweight="bold")
+    ax1.text(450, 56.5, "S2", ha="center", fontsize=6.6, color=C_GRAY, fontweight="bold")
+    ax1.text(
+        2200,
+        56.5,
+        "Common ($\\gamma_0$-cal. $0.25$)",
+        ha="center",
+        fontsize=6.4,
+        color=C_GRAY,
+    )
     ax1.set_xlim(0, 3750)
     ax1.set_ylim(0, 61)
     ax1.set_xticks([0, 600, 1800, 3750])
     ax1.set_xticklabels(["0", "0.6k", "1.8k", "3.75k"])
     ax1.set_xlabel("Training Step")
     ax1.set_ylabel("Validation Repr. Rank")
-    ax1.set_title("(a) Equal-Exposure Rank Hysteresis")
+    ax1.set_title("(a) Equal-Exposure Path Dependence")
     ax1.legend(
         loc="center right",
         bbox_to_anchor=(0.98, 0.56),
         frameon=True,
         framealpha=0.92,
         edgecolor=C_LGRAY,
-        fontsize=6.7,
+        fontsize=6.5,
     )
 
     for _idx, (hl_t, lh_t) in enumerate(zip(hl_tags, lh_tags, strict=True)):
@@ -406,10 +420,10 @@ def make_fig2(groups: dict[str, list[dict]], trajs: dict[str, dict]) -> None:
         )
 
     ax2.annotate(
-        "$\\lambda_{\\min}(\\Sigma_{\\mathrm{OU}})$ crashes\nto $0.007$ at step 75",
-        xy=(75, 0.008),
-        xytext=(1180, 0.048),
-        fontsize=6.4,
+        "$\\lambda_{\\min}(\\Sigma_{\\mathrm{OU}})$ drops to\n$0.0018$–$0.0076$ (steps 75–300)",
+        xy=(150, 0.008),
+        xytext=(1000, 0.055),
+        fontsize=6.2,
         color=C_RED,
         fontweight="bold",
         arrowprops=dict(arrowstyle="->", color=C_RED, lw=0.85),
@@ -420,7 +434,7 @@ def make_fig2(groups: dict[str, list[dict]], trajs: dict[str, dict]) -> None:
     ax2.set_xticklabels(["0", "0.6k", "1.8k", "3.75k"])
     ax2.set_xlabel("Training Step")
     ax2.set_ylabel("Min. OU Cov. Eigenvalue $\\lambda_{\\min}$")
-    ax2.set_title("(b) Covariance Collapses First")
+    ax2.set_title("(b) Early OU Covariance Dynamics")
 
     metrics = [
         ("Probe\nRV $R^2$", "z_probe_rv_r2", 0.0),
@@ -465,7 +479,7 @@ def make_fig2(groups: dict[str, list[dict]], trajs: dict[str, dict]) -> None:
             hl_m[i] + hl_s[i] + 0.012,
             f"{hl_m[i]:.2f}",
             ha="center",
-            fontsize=6.4,
+            fontsize=6.3,
             color=C_GREEN,
             fontweight="bold",
         )
@@ -474,15 +488,15 @@ def make_fig2(groups: dict[str, list[dict]], trajs: dict[str, dict]) -> None:
             lh_m[i] + lh_s[i] + 0.012,
             f"{lh_m[i]:.2f}",
             ha="center",
-            fontsize=6.4,
+            fontsize=6.3,
             color=C_RED,
         )
 
     ax3.set_xticks(x)
-    ax3.set_xticklabels([m[0] for m in metrics], fontsize=6.8)
+    ax3.set_xticklabels([m[0] for m in metrics], fontsize=6.7)
     ax3.set_ylim(0, 0.49)
-    ax3.set_ylabel("Confirmatory Test Score")
-    ax3.set_title("(c) Test Impact (3/3 Zero Overlap)")
+    ax3.set_ylabel("Test Score (Mean $\\pm$ SD)")
+    ax3.set_title("(c) Test Separation (3/3 Seeds)")
     ax3.legend(
         loc="upper left",
         ncol=2,
@@ -491,7 +505,7 @@ def make_fig2(groups: dict[str, list[dict]], trajs: dict[str, dict]) -> None:
         frameon=True,
         framealpha=0.92,
         edgecolor=C_LGRAY,
-        fontsize=6.5,
+        fontsize=6.4,
     )
 
     fig.tight_layout(w_pad=1.2)
@@ -523,10 +537,10 @@ def make_fig3(groups: dict[str, list[dict]]) -> None:
     ax1.bar(x, fixed, width=w, color=C_TEAL, alpha=0.88, label="Fixed Temporal OU Cov.")
     ax1.bar(x + w, learned, width=w, color=C_RED, alpha=0.88, label="Learned State-Dep. OU")
     ax1.set_xticks(x)
-    ax1.set_xticklabels(methods, fontsize=7.0)
+    ax1.set_xticklabels(methods, fontsize=6.9)
     ax1.set_ylim(-7.5, 13.5)
-    ax1.set_ylabel("$\\Delta$ Repr. Rank vs. Matched NoReg ($\\gamma{=}0.05$)")
-    ax1.set_title("(a) Synthetic Controls (520 Runs, 5 AR(1) Series)")
+    ax1.set_ylabel("$\\Delta$ Repr. Rank vs. Matched NoReg ($\\gamma_0{=}0.05$)")
+    ax1.set_title("(a) Synthetic Controls (520 Runs, 5 Series)")
     ax1.legend(loc="upper right", frameon=True, framealpha=0.92, edgecolor=C_LGRAY)
 
     cats = [
@@ -560,7 +574,7 @@ def make_fig3(groups: dict[str, list[dict]]) -> None:
         color=C_RED,
         alpha=0.86,
         error_kw=dict(lw=0.8, capsize=2),
-        label="Polar 3/2 $\\gamma{=}.05$ (Learned OU)",
+        label="Polar 3/2 $\\gamma_0{=}.05$ (Learned OU)",
     )
     ax2.bar(
         x2,
@@ -570,7 +584,7 @@ def make_fig3(groups: dict[str, list[dict]]) -> None:
         color=C_TEAL,
         alpha=0.88,
         error_kw=dict(lw=0.8, capsize=2),
-        label="Polar 3/2 $\\gamma{=}.05$ (Fixed OU)",
+        label="Polar 3/2 $\\gamma_0{=}.05$ (Fixed OU)",
     )
     ax2.bar(
         x2 + w2,
@@ -584,32 +598,32 @@ def make_fig3(groups: dict[str, list[dict]]) -> None:
     )
 
     ax2.annotate(
-        "7.3$\\times$",
+        "7.2$\\times$",
         xy=(0.0, fx_m[0] + fx_s[0] + 0.015),
         xytext=(-0.22, fx_m[0] + 0.085),
         ha="center",
-        fontsize=7.0,
+        fontsize=6.9,
         fontweight="bold",
         color=C_TEAL,
         arrowprops=dict(arrowstyle="->", color=C_TEAL, lw=0.85),
     )
     ax2.annotate(
-        "2.4$\\times$",
+        "2.35$\\times$",
         xy=(2.0, fx_m[2] + fx_s[2] + 0.015),
         xytext=(1.78, fx_m[2] + 0.085),
         ha="center",
-        fontsize=7.0,
+        fontsize=6.9,
         fontweight="bold",
         color=C_TEAL,
         arrowprops=dict(arrowstyle="->", color=C_TEAL, lw=0.85),
     )
 
     ax2.set_xticks(x2)
-    ax2.set_xticklabels(cats, fontsize=7.0)
+    ax2.set_xticklabels(cats, fontsize=6.9)
     ax2.set_ylim(0, 0.54)
-    ax2.set_ylabel("Confirmatory Test Metric (3 Seeds)")
-    ax2.set_title("(b) Real 9.74M Crypto Transfer (3/3 Zero Overlap)")
-    ax2.legend(loc="upper right", frameon=True, framealpha=0.92, edgecolor=C_LGRAY, fontsize=6.6)
+    ax2.set_ylabel("Test Metric (Mean $\\pm$ SD, 3 Seeds)")
+    ax2.set_title("(b) Real 9.74M Crypto Transfer (3 Seeds)")
+    ax2.legend(loc="upper right", frameon=True, framealpha=0.92, edgecolor=C_LGRAY, fontsize=6.5)
 
     fig.tight_layout(w_pad=1.5)
     fig.savefig(FIG_DIR / "fig3_covariance_mechanism.pdf")
@@ -617,73 +631,180 @@ def make_fig3(groups: dict[str, list[dict]]) -> None:
 
 
 def make_fig4(groups: dict[str, list[dict]]) -> None:
-    """Fig 4: SIGReg Vanishing Tail Gradient and Cross-Market Batch-Size Scaling."""
-    fig, (ax1, ax2) = plt.subplots(
-        1, 2, figsize=(7.2, 2.9), gridspec_kw={"width_ratios": [1.08, 1.0]}
+    """Fig 4: Continuous vs Discrete 17-Knot SIGReg, d=64 Bessel Average, & Cross-Market Data."""
+    fig, (ax1, ax2, ax3) = plt.subplots(
+        1, 3, figsize=(7.3, 2.75), gridspec_kw={"width_ratios": [1.08, 1.05, 1.05]}
     )
 
-    # Panel (a): Linear PolarReg restoring force vs vanishing Epps-Pulley tail gradient
-    s_grid = np.linspace(0.0, 10.0, 300)
-    ep_force = s_grid * np.exp(-0.25 * s_grid**2)
-    ep_force = ep_force / np.max(ep_force)
-    polar_force = 0.28 * s_grid  # strictly linear without saturation
+    # Exact implemented 17-knot trapezoidal quadrature on [-5, 5], Delta_t = 0.625
+    knots = np.linspace(-5.0, 5.0, 17, dtype=np.float64)
+    dt = float(knots[1] - knots[0])
+    a_k = np.full_like(knots, dt)
+    a_k[0] = 0.5 * dt
+    a_k[-1] = 0.5 * dt
+    c_quad = float(np.sum(2.0 * a_k * np.abs(knots) * np.exp(-(knots**2))))
 
-    ax1.plot(
-        s_grid,
-        ep_force,
+    # Panel (a): Fixed-slice continuous F_inf(s) vs implemented 17-knot F_quad(s)
+    s_grid = np.linspace(0.0, 15.5, 500)
+    f_inf = np.sqrt(np.pi) * s_grid * np.exp(-0.25 * s_grid**2)
+    f_quad = np.sum(
+        2.0 * a_k[None, :] * knots[None, :] * np.exp(-(knots[None, :] ** 2))
+        * np.sin(s_grid[:, None] * knots[None, :]),
+        axis=1,
+    )
+    half_per = math.pi / dt  # 5.0265
+    full_per = 2.0 * math.pi / dt  # 10.0531
+
+    ax1.axhline(0.0, color="black", lw=0.7)
+    ax1.axhline(c_quad, color=C_GRAY, ls=":", lw=0.75, alpha=0.8)
+    ax1.axhline(-c_quad, color=C_GRAY, ls=":", lw=0.75, alpha=0.8)
+    ax1.axvspan(half_per, full_per, color=C_RED, alpha=0.09, zorder=0)
+    ax1.plot(s_grid, f_inf, color=C_GRAY, lw=1.6, ls="--", label="Continuous $F_\\infty(s)$")
+    ax1.plot(s_grid, f_quad, color=C_RED, lw=1.55, label="17-knot $F_{\\mathrm{quad}}(s)$")
+    ax1.text(
+        0.5 * (half_per + full_per),
+        0.62,
+        "Sign-reversed\naliasing lobe",
+        ha="center",
+        va="center",
+        fontsize=5.9,
         color=C_RED,
-        lw=1.9,
-        label="SIGReg Epps–Pulley ($\\propto |s|\\,e^{-s^2/4}$)",
+        fontweight="bold",
     )
-    ax1.plot(
-        s_grid,
-        polar_force,
+    ax1.text(
+        0.3,
+        c_quad + 0.08,
+        f"$\\pm C_{{\\mathrm{{quad}}}}={c_quad:.2f}$",
+        ha="left",
+        va="bottom",
+        fontsize=5.9,
+        color=C_GRAY,
+    )
+    ax1.annotate(
+        "Period\n$2\\pi/\\Delta t{\\approx}10.05$",
+        xy=(full_per, 0.0),
+        xytext=(10.7, -1.25),
+        fontsize=5.8,
+        color=C_GRAY,
+        arrowprops=dict(arrowstyle="->", color=C_GRAY, lw=0.75),
+    )
+    ax1.set_xlim(0.0, 15.5)
+    ax1.set_ylim(-2.15, 2.35)
+    ax1.set_xticks([0, 5, 10, 15])
+    ax1.set_xlabel("Fixed-Slice Shift $s = v^\\top \\mu$")
+    ax1.set_ylabel("Per-Sample Gradient $F(s)$")
+    ax1.set_title("(a) Fixed-Slice SIGReg Aliasing")
+    ax1.legend(loc="upper right", frameon=True, framealpha=0.94, edgecolor=C_LGRAY, fontsize=6.0)
+
+    # Panel (b): d=64 radial restoring force vs ||mu||_2 (Exact Bessel + 256-slice band vs PolarReg)
+    d = 64
+    r_grid = np.linspace(0.5, 80.0, 260)
+    sph_exact = np.zeros_like(r_grid)
+    for ak, tk in zip(a_k, knots, strict=True):
+        if abs(tk) < 1e-12:
+            continue
+        arg = abs(tk) * r_grid
+        sph_exact += (
+            2.0
+            * ak
+            * abs(tk)
+            * math.exp(-(tk**2))
+            * gamma_fn(d / 2.0)
+            * ((2.0 / arg) ** (d / 2.0 - 1.0))
+            * jv(d / 2.0, arg)
+        )
+    # 256-slice Monte Carlo standard error band (computed deterministically at spread=0)
+    rng = np.random.default_rng(2026)
+    v_mc = rng.standard_normal((8000, d))
+    v_mc /= np.linalg.norm(v_mc, axis=1, keepdims=True)
+    v1 = v_mc[:, 0]
+    r_se_pts = np.linspace(0.5, 80.0, 40)
+    se_256 = []
+    for rv in r_se_pts:
+        vals = (
+            np.sum(
+                2.0
+                * a_k[None, :]
+                * knots[None, :]
+                * np.exp(-(knots[None, :] ** 2))
+                * np.sin((rv * v1)[:, None] * knots[None, :]),
+                axis=1,
+            )
+            * v1
+        )
+        se_256.append(float(np.std(vals) / math.sqrt(256)))
+    se_interp = np.interp(r_grid, r_se_pts, se_256)
+
+    # Both quantities are B-independent on a shared y-axis:
+    #   SIGReg:   (1/B) E_v[<mu_hat, grad_mu L_SIG>] (Eq. 15, vanishes as R^{-31.5})
+    #   PolarReg: <mu_hat, grad_mu L_Polar> lower bound (2/d)(R - eta_r * sqrt(d)) (Prop. 2)
+    polar_lb_11 = (2.0 / d) * (r_grid - math.sqrt(d))
+    polar_lb_32 = (2.0 / d) * (r_grid - 3.0 * math.sqrt(d))
+
+    ax2.axhline(0.0, color="black", lw=0.7)
+    ax2.fill_between(
+        r_grid,
+        sph_exact - se_interp,
+        sph_exact + se_interp,
+        color=C_RED,
+        alpha=0.18,
+        label="SIGReg 256-slice $\\pm 1\\,\\mathrm{SE}$",
+    )
+    sig_lbl = (
+        "SIGReg $\\frac{1}{B}\\mathbb{E}_v"
+        "\\langle\\hat{\\mu},\\nabla_\\mu\\mathcal{L}\\rangle$"
+    )
+    ax2.plot(
+        r_grid,
+        sph_exact,
+        color=C_RED,
+        lw=1.6,
+        label=sig_lbl,
+    )
+    ax2.plot(
+        r_grid,
+        polar_lb_11,
         color=C_GREEN,
-        lw=1.9,
+        lw=1.55,
         ls="--",
-        label="PolarReg radial ($\\propto |r - r^*|$)",
+        label="Polar 1/1 LB $\\frac{2}{d}(R{-}\\sqrt{d})$",
     )
-    ax1.fill_between(s_grid[s_grid >= 4.0], 0, ep_force[s_grid >= 4.0], color=C_RED, alpha=0.14)
-
-    ax1.annotate(
-        (
-            "Gradient vanishes $\\to 0$:\n"
-            "Seed 47 SIGReg $\\gamma{=}0.30$\n"
-            "escaped to $\\|z\\|{=}1{,}011$, $\\eta_\\mu{=}1.00$"
-        ),
-        xy=(6.3, 0.015),
-        xytext=(4.2, 0.65),
-        fontsize=6.6,
+    ax2.plot(
+        r_grid,
+        polar_lb_32,
+        color=C_TEAL,
+        lw=1.35,
+        ls=":",
+        label="Polar 3/2 LB $\\frac{2}{d}(R{-}3\\sqrt{d})$",
+    )
+    ax2.annotate(
+        "$\\mathbb{E}_v \\to 0$ ($R^{-31.5}$);\n256-slice noise only\n(consistent w/ Seed 47)",
+        xy=(56.0, 0.03),
+        xytext=(58.5, 0.44),
+        ha="center",
+        fontsize=5.5,
         color=C_RED,
         fontweight="bold",
-        arrowprops=dict(arrowstyle="->", color=C_RED, lw=0.9),
+        bbox=dict(boxstyle="round,pad=0.18", fc="white", ec="none", alpha=0.92),
+        arrowprops=dict(arrowstyle="->", color=C_RED, lw=0.75),
     )
-    ax1.annotate(
-        "Unbounded linear\nrestoring force\n($\\|z\\|{=}7.85{\\pm}0.12$, 3/3)",
-        xy=(4.8, 1.35),
-        xytext=(0.35, 1.78),
-        fontsize=6.6,
-        color=C_GREEN,
-        fontweight="bold",
-        arrowprops=dict(arrowstyle="->", color=C_GREEN, lw=0.85),
-    )
+    ax2.set_xlim(0.0, 80.0)
+    ax2.set_ylim(-0.35, 2.40)
+    ax2.set_xticks([0, 20, 40, 60, 80])
+    ax2.set_xlabel("Mean-Shift Radius $R = \\|\\mu\\|_2$ ($d{=}64$)")
+    ax2.set_ylabel("Radial Restoring Pull")
+    ax2.set_title("(b) High-Dim. Restoring Force ($d{=}64$)")
+    ax2.legend(loc="upper left", frameon=True, framealpha=0.94, edgecolor=C_LGRAY, fontsize=5.65)
 
-    ax1.set_xlim(0, 10.0)
-    ax1.set_ylim(0, 3.05)
-    ax1.set_xlabel("Mean-Shift Projection Displacement $|s| = |v^\\top \\mu|$")
-    ax1.set_ylabel("Normalized Restoring Gradient")
-    ax1.set_title("(a) Why SIGReg Suffers Runaway Mean Explosion")
-    ax1.legend(loc="upper right", frameon=True, framealpha=0.94, edgecolor=C_LGRAY, fontsize=6.6)
-
-    # Panel (b): Cross-Market Batch-Size Scaling Law (Crypto B=1024 vs U.S. Equities SPY+QQQ B=256)
+    # Panel (c): Batch-Size Sensitivity & Cross-Market Evidence (Crypto B=1024 vs Equities B=512!)
     eq = json.loads((RESULTS / "equities_liquidity_v1.json").read_text(encoding="utf-8"))
     labels = [
         "Crypto ($B{=}1024$)\nSIGReg $\\lambda{=}.05$",
-        "Equities ($B{=}256$)\nSIGReg $\\lambda{=}.05$",
+        "Equities ($B{=}512$)\nSIGReg $\\lambda{=}.05$",
         "Crypto ($B{=}1024$)\nPolar 1/1 $\\lambda{=}.05$",
-        "Equities ($B{=}256$)\nPolar 1/1 $\\lambda{=}.05$",
+        "Equities ($B{=}512$)\nPolar 1/1 $\\lambda{=}.05$",
         "Crypto ($B{=}1024$)\nNoReg",
-        "Equities ($B{=}256$)\nNoReg",
+        "Equities ($B{=}512$)\nNoReg",
     ]
     ranks = [
         np.mean([m["repr_rank"] for m in groups["v3_a1_sigreg"]]) / 64.0,
@@ -704,7 +825,7 @@ def make_fig4(groups: dict[str, list[dict]]) -> None:
 
     y = np.arange(len(labels))
     h = 0.36
-    ax2.barh(
+    ax3.barh(
         y - h / 2,
         ranks,
         height=h,
@@ -712,72 +833,71 @@ def make_fig4(groups: dict[str, list[dict]]) -> None:
         alpha=0.45,
         edgecolor=C_BLUE,
         lw=0.7,
-        label="Repr. Rank ($r_{\\mathrm{eff}}/64$)",
+        label="Rank ($r_{\\mathrm{eff}}/64$)",
     )
-    ax2.barh(
-        y + h / 2, rv_r2, height=h, color=C_GREEN, alpha=0.88, label="Test RV $R^2$ (Probe / Micro)"
+    ax3.barh(
+        y + h / 2,
+        rv_r2,
+        height=h,
+        color=C_GREEN,
+        alpha=0.88,
+        label="RV $R^2$ (Crypto: probe; Eq.: head)",
     )
     for i, (rk, rv) in enumerate(zip(ranks, rv_r2, strict=False)):
-        ax2.text(
-            rk + 0.015, y[i] - h / 2, f"{rk * 64:.1f}", fontsize=6.4, color=C_BLUE, va="center"
+        ax3.text(
+            rk + 0.015, y[i] - h / 2, f"{rk * 64:.1f}", fontsize=6.0, color=C_BLUE, va="center"
         )
-        ax2.text(
+        ax3.text(
             rv + 0.015,
             y[i] + h / 2,
             f"{rv:+.3f}",
-            fontsize=6.4,
+            fontsize=6.0,
             color=C_GREEN,
             va="center",
             fontweight="bold",
         )
 
-    ax2.annotate(
-        "4$\\times$ weaker $B$\n$\\Rightarrow$ sweet spot!",
-        xy=(0.45, 1.22),
-        xytext=(0.62, 1.70),
-        fontsize=6.6,
-        color=C_GREEN,
-        fontweight="bold",
-        arrowprops=dict(arrowstyle="->", color=C_GREEN, lw=0.85),
-    )
+    ax3.set_yticks(y)
+    ax3.set_yticklabels(labels, fontsize=6.2)
+    ax3.set_ylim(len(labels) + 0.78, -0.55)
+    ax3.set_xlim(0.0, 1.18)
+    ax3.set_xlabel("Rank ($/64$) / Test RV $R^2$")
+    ax3.set_title("(c) Cross-Market Evidence (Crypto vs. Eq.)")
+    ax3.legend(loc="lower right", frameon=True, framealpha=0.95, edgecolor=C_LGRAY, fontsize=5.75)
 
-    ax2.set_yticks(y)
-    ax2.set_yticklabels(labels, fontsize=6.7)
-    ax2.set_ylim(len(labels) + 0.72, -0.55)
-    ax2.set_xlim(0, 1.15)
-    ax2.set_xlabel("Normalized Rank ($/64$) / Test RV $R^2$")
-    ax2.set_title("(b) Cross-Market Scale Law: Crypto vs. SPY+QQQ")
-    ax2.legend(loc="lower right", frameon=True, framealpha=0.95, edgecolor=C_LGRAY, fontsize=6.6)
-
-    fig.tight_layout(w_pad=1.5)
+    fig.tight_layout(w_pad=1.05)
     fig.savefig(FIG_DIR / "fig4_sigreg_failure_modes.pdf")
     plt.close(fig)
 
 
 def make_fig5(groups: dict[str, list[dict]], baselines: dict[str, dict]) -> None:
-    """Fig 5: Confirmatory Test Pareto Frontier and Multi-Horizon IV Curves (4,096 Windows)."""
+    """Fig 5: Accuracy-Arbitrage Trade-off (No Incompatible Sum) and Multi-Horizon IV Curves."""
     fig, (ax1, ax2) = plt.subplots(
-        1, 2, figsize=(7.2, 2.9), gridspec_kw={"width_ratios": [1.06, 1.0]}
+        1, 2, figsize=(7.2, 2.95), gridspec_kw={"width_ratios": [1.08, 1.0]}
     )
 
-    # Panel (a): Total Static Arbitrage % (Cal + Bfly) vs IV RMSE %
+    # Panel (a): Worst-Case Grid Static Arbitrage Rate max(Cal, Bfly) (%) vs IV RMSE (%)
+    # Never sum Cal (%) and Bfly (%) because their denominators differ (176 pairs vs 168 nodes).
+    def max_arb(m: dict) -> float:
+        return float(max(m["cal_arb_pct"], m["bfly_arb_pct"]))
+
     pts = [
         (
-            "High$\\to$Low JEPA (eSSVI)",
+            "Surface-Only JEPA",
+            0.0,
+            groups["v3_a5_surface_only"][0]["iv_rmse_pct"],
+            C_TEAL,
+            "v",
+            (7, -11),
+            "left",
+        ),
+        (
+            "High$\\to$Low & polar_naive (3s)",
             0.0,
             np.mean([m["iv_rmse_pct"] for m in groups["v3_stab_polar32_high_low"]]),
             C_GREEN,
             "s",
-            (7, -9),
-            "left",
-        ),
-        (
-            "polar_naive JEPA (eSSVI)",
-            0.0,
-            np.mean([m["iv_rmse_pct"] for m in groups["v3_stab_polar_naive005"]]),
-            C_GREEN,
-            "o",
-            (7, 4),
+            (7, 1),
             "left",
         ),
         (
@@ -786,7 +906,7 @@ def make_fig5(groups: dict[str, list[dict]], baselines: dict[str, dict]) -> None
             groups["v3_a4_supervised_same_backbone_essvi_har"][0]["iv_rmse_pct"],
             C_BLUE,
             "^",
-            (7, 15),
+            (7, 13),
             "left",
         ),
         (
@@ -799,19 +919,17 @@ def make_fig5(groups: dict[str, list[dict]], baselines: dict[str, dict]) -> None
             "left",
         ),
         (
-            "PCA-VAR",
-            baselines["pca_factor_var"]["cal_arb_pct"]
-            + baselines["pca_factor_var"]["bfly_arb_pct"],
+            "PCA-VAR (1.8/0.1%)",
+            max_arb(baselines["pca_factor_var"]),
             baselines["pca_factor_var"]["iv_rmse_pct"],
             C_GRAY,
             "o",
-            (6, 4),
+            (6, 5),
             "left",
         ),
         (
-            "HAR-RV Linear",
-            baselines["har_rv_ar1_linear"]["cal_arb_pct"]
-            + baselines["har_rv_ar1_linear"]["bfly_arb_pct"],
+            "HAR-RV (4.3/0.5%)",
+            max_arb(baselines["har_rv_ar1_linear"]),
             baselines["har_rv_ar1_linear"]["iv_rmse_pct"],
             C_GRAY,
             "s",
@@ -819,19 +937,17 @@ def make_fig5(groups: dict[str, list[dict]], baselines: dict[str, dict]) -> None
             "left",
         ),
         (
-            "LightGBM Tabular",
-            baselines["gbdt_lightgbm_har_pca"]["cal_arb_pct"]
-            + baselines["gbdt_lightgbm_har_pca"]["bfly_arb_pct"],
+            "LightGBM (5.3/0.8%)",
+            max_arb(baselines["gbdt_lightgbm_har_pca"]),
             baselines["gbdt_lightgbm_har_pca"]["iv_rmse_pct"],
             C_AMBER,
             "P",
-            (6, 4),
+            (6, 5),
             "left",
         ),
         (
-            "Unconstr. MLP-JEPA",
-            groups["v3_a3_unconstrained_mlp_har"][0]["cal_arb_pct"]
-            + groups["v3_a3_unconstrained_mlp_har"][0]["bfly_arb_pct"],
+            "Unconstr. MLP-JEPA\n(4.1/21.4%)",
+            max_arb(groups["v3_a3_unconstrained_mlp_har"][0]),
             groups["v3_a3_unconstrained_mlp_har"][0]["iv_rmse_pct"],
             C_RED,
             "X",
@@ -839,55 +955,53 @@ def make_fig5(groups: dict[str, list[dict]], baselines: dict[str, dict]) -> None
             "right",
         ),
         (
-            "Sup. Transf.+MLP",
-            groups["v3_baseline_transformer_mlp_har"][0]["cal_arb_pct"]
-            + groups["v3_baseline_transformer_mlp_har"][0]["bfly_arb_pct"],
+            "Sup. Transf.+MLP\n(5.5/17.7%)",
+            max_arb(groups["v3_baseline_transformer_mlp_har"][0]),
             groups["v3_baseline_transformer_mlp_har"][0]["iv_rmse_pct"],
             C_PURPLE,
             "v",
-            (-7, -6),
+            (-7, 2),
             "right",
         ),
     ]
     ax1.axvline(0.0, color=C_GREEN, lw=1.0, ls=":", alpha=0.7)
     for lbl, arb, iv, col, mk, (dx, dy), ha in pts:
-        ax1.scatter([arb], [iv], s=40, color=col, marker=mk, edgecolors="white", lw=0.5, zorder=4)
+        ax1.scatter([arb], [iv], s=38, color=col, marker=mk, edgecolors="white", lw=0.5, zorder=4)
         ax1.annotate(
             lbl,
             (arb, iv),
             xytext=(dx, dy),
             textcoords="offset points",
-            fontsize=6.5,
+            fontsize=6.2,
             color=col,
             ha=ha,
             va="center",
             fontweight="bold",
         )
 
-    # Clean vertical callout at x=0.0 -> no label crossing!
     ax1.annotate(
         "",
-        xy=(0.0, 10.22),
+        xy=(0.0, 10.35),
         xytext=(0.0, 14.22),
         arrowprops=dict(arrowstyle="<->", color=C_GREEN, lw=1.0, alpha=0.85),
     )
     ax1.text(
-        0.8,
+        0.75,
         12.15,
-        "$-4.49$ IV pts\n($p_H{=}0.0048$)",
-        fontsize=6.6,
+        "$-4.49$ pts (3s)\nSeed-29 $p_H{=}0.0048$",
+        fontsize=6.1,
         color=C_GREEN,
         fontweight="bold",
         va="center",
     )
 
-    ax1.set_xlim(-1.4, 27.5)
+    ax1.set_xlim(-1.2, 23.0)
     ax1.set_ylim(9.1, 15.1)
-    ax1.set_xlabel("Total Static Arbitrage Violations: Cal. + Bfly. (%)")
+    ax1.set_xlabel("Max Grid Violation Rate: $\\max(\\mathrm{Cal.},\\,\\mathrm{Bfly.})$ (%)")
     ax1.set_ylabel("Surface IV RMSE (%) — Lower Is Better")
-    ax1.set_title("(a) Accuracy–Arbitrage Pareto Frontier (Test)")
+    ax1.set_title("(a) Accuracy–Arbitrage Trade-off (Test)")
 
-    # Panel (b): Multi-Horizon IV RMSE with clean open top space for 2-col legend
+    # Panel (b): Multi-Horizon IV RMSE (includes unconstrained Sup. Transformer+MLP)
     horizons = ["5m", "20m", "75m", "5h"]
     hx = np.arange(len(horizons))
 
@@ -896,49 +1010,56 @@ def make_fig5(groups: dict[str, list[dict]], baselines: dict[str, dict]) -> None
 
     curves = [
         (
-            "High$\\to$Low JEPA (0% arb)",
+            "Sup. Transf.+MLP (5.5/17.7%)",
+            h_curve(groups["v3_baseline_transformer_mlp_har"]),
+            C_PURPLE,
+            ":v",
+            1.35,
+        ),
+        (
+            "High$\\to$Low JEPA (0/0%)",
             h_curve(groups["v3_stab_polar32_high_low"]),
             C_GREEN,
             "-o",
             2.0,
         ),
         (
-            "Sup. Transf.+eSSVI (0%)",
+            "Sup. Transf.+eSSVI (0/0%)",
             h_curve(groups["v3_baseline_transformer_essvi_har"]),
             C_BLUE,
             "--^",
             1.3,
         ),
         (
-            "Unconstr. MLP (25.5%)",
+            "Unconstr. MLP (4.1/21.4%)",
             h_curve(groups["v3_a3_unconstrained_mlp_har"]),
-            C_PURPLE,
-            ":v",
+            C_TEAL,
+            ":x",
             1.3,
         ),
-        ("HAR-RV Linear (4.8%)", h_curve([baselines["har_rv_ar1_linear"]]), C_GRAY, "-.s", 1.3),
-        ("LightGBM (6.1% arb)", h_curve([baselines["gbdt_lightgbm_har_pca"]]), C_AMBER, "--P", 1.3),
-        ("Calib. SSVI-AR(1) (0%)", h_curve([baselines["calibrated_ssvi_ar1"]]), C_RED, "-D", 1.5),
+        ("HAR-RV (4.3/0.5%)", h_curve([baselines["har_rv_ar1_linear"]]), C_GRAY, "-.s", 1.3),
+        ("LightGBM (5.3/0.8%)", h_curve([baselines["gbdt_lightgbm_har_pca"]]), C_AMBER, "--P", 1.3),
+        ("Calib. SSVI (0/0%)", h_curve([baselines["calibrated_ssvi_ar1"]]), C_RED, "-D", 1.45),
     ]
     for lbl, vals, col, fmt, lw in curves:
-        ax2.plot(hx, vals, fmt, color=col, lw=lw, ms=4.0, label=lbl)
+        ax2.plot(hx, vals, fmt, color=col, lw=lw, ms=3.8, label=lbl)
 
     ax2.set_xticks(hx)
     ax2.set_xticklabels(["$+5$m", "$+20$m", "$+75$m", "$+5$h"])
-    ax2.set_ylim(8.9, 17.5)
+    ax2.set_ylim(8.7, 18.2)
     ax2.set_yticks([9, 11, 13, 15, 17])
     ax2.set_xlabel("Forecast Horizon")
     ax2.set_ylabel("Surface IV RMSE (%)")
-    ax2.set_title("(b) Per-Horizon IV Forecast Error (4,096 Test Windows)")
+    ax2.set_title("(b) Per-Horizon IV Forecast Error (4,096 Windows)")
     ax2.legend(
         loc="upper center",
         ncol=2,
-        columnspacing=0.8,
-        handletextpad=0.4,
+        columnspacing=0.65,
+        handletextpad=0.35,
         frameon=True,
         framealpha=0.94,
         edgecolor=C_LGRAY,
-        fontsize=6.15,
+        fontsize=5.85,
     )
 
     fig.tight_layout(w_pad=1.5)
@@ -954,7 +1075,7 @@ def main() -> None:
     make_fig3(groups)
     make_fig4(groups)
     make_fig5(groups, baselines)
-    print("Regenerated all 5 polished PDF figures in", FIG_DIR)
+    print("Regenerated all 5 revised vector PDF figures in", FIG_DIR)
 
 
 if __name__ == "__main__":

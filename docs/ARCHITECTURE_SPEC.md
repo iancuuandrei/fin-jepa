@@ -7,7 +7,7 @@
 
 ## 1. Architectural Design Principles & Empirical Rationale
 
-Every design choice in `NAVL-AW-JEPA` is grounded in three empirical laws for financial self-supervised learning:
+Every design choice in `NAVL-AW-JEPA` is grounded in three architectural design principles for financial representation learning:
 
 1. **Compressive Representation Regime ($`D_{\mathrm{in}} \gg d_{\mathrm{lat}}`$):**  
    Anti-collapse regularizers fail when asked to *expand* a tiny low-dimensional feature vector into a high-dimensional latent sphere. Here, each context window contains $`8 \times (4 \times 16 \times 12 + 32 \times 8) = 8{,}192`$ spatiotemporal inputs compressed aggressively into $`d_{\mathrm{lat}} \in \{32, 48, 64\}`$ (compression ratio $`>128\times`$).
@@ -28,7 +28,7 @@ To keep `base_8m` inside the ~8M–10M regime without sacrificing operator depth
 |---|---:|---:|---:|---:|---:|---:|---:|---|
 | `tiny` | 64 | 32 | 2 | 2 | 2 | 128 | **0.50M / 0.51M** | Unit tests, CPU smoke, lower scaling anchor |
 | `small_2m` | 128 | 48 | 3 | 3 | 4 | 224 | **2.65M / 2.67M** | Mid-scale ladder anchor |
-| **`base_8m`** *(primary)* | 224 | 64 | 4 | 4 | 4 | 384 | **9.72M / 9.74M** | Primary research model (all v1/v2 ablations) |
+| **`base_8m`** *(primary)* | 224 | 64 | 4 | 4 | 4 | 384 | **9.72M / 9.74M (`9,741,071`)** | Primary research model (all v2/v3 benchmarks & stability interventions) |
 | `large_24m` | 352 | 64 | 6 | 6 | 8 | 512 | **34.06M / 34.09M** | Upper scaling boundary test |
 
 *(Verify exact parameter counts anytime via `python -m fin_jepa.cli inspect-presets`.)*
@@ -42,7 +42,7 @@ To keep `base_8m` inside the ~8M–10M regime without sacrificing operator depth
 | `context_surface` | `(B, T_ctx, 4, 16, 12)` | `float16` / `bfloat16` | Channels: `0`: total variance $`w`$, `1`: bid-ask IV spread, `2`: $`\mathrm{sign}(\mathrm{GEX})\ln(1+|\mathrm{GEX}|)`$, `3`: $`\ln(1 + \sum|\mathrm{OI}|)`$. |
 | `surface_mask` | `(B, T_ctx, 16, 12)` | `float16` / `bfloat16` | Product of real quote availability (`observed_mask`) and random JEPA visibility mask (`1 - mask_ratio`). |
 | `context_micro` | `(B, T_ctx, 32, 8)` | `float16` / `bfloat16` | Causal Kyle–Obizhaeva normalized channels: cumulative vol-scaled return, `arcsinh(OFI)`, log relative spread, imbalance, log RV, causal activity z-score $`\ln W`$, scaled GEX, short-gamma stress interaction. |
-| `context_har` | `(B, T_ctx, 10)` | `float32` | Strictly causal multi-scale HAR summaries (`5m / 1h / 1d / 1w` RV & spread + causal OFI & GEX), injected identically into `NAVL-AW-JEPA` and all neural baselines (v2). |
+| `context_har` | `(B, 12)` | `float32` | Strictly causal 12-feature 7-day multi-scale Corsi HAR summary at the current bar origin, injected into the liquidity residual skip of `NAVL-AW-JEPA` and neural baselines. |
 | `future_surface` | `(B, H, 4, 16, 12)` | `float16` / `bfloat16` | Unmasked target surfaces at horizons $`H = (1, 4, 15, 60)`$ bars (+5m, +20m, +75m, +5h). |
 | `future_micro` | `(B, H, 32, 8)` | `float16` / `bfloat16` | Unmasked target microstructure streams at horizons $`H`$. |
 | `future_liquidity_targets` | `(B, H, 2)` | `float32` | Future log ratios $`\big(\ln(\mathrm{RV}_{t+h}/\mathrm{RV}_t),\; \ln(\mathrm{spread}_{t+h}/\mathrm{spread}_t)\big)`$. |
@@ -91,13 +91,13 @@ Under Blackwell `bfloat16` autocast, 7-bit mantissa precision can destabilize FF
 
 ## 5. Predeclared 1-Variable Ablation Matrix
 
-Every scientific claim is isolated by changing **exactly one module** relative to the primary `base_8m` configuration ([`configs/v2_queue_8m.yaml`](../configs/v2_queue_8m.yaml) for crypto, [`configs/v2_queue_equities_8m.yaml`](../configs/v2_queue_equities_8m.yaml) for US equities; archived v1 queue in [`configs/legacy_v1/ablation_queue_8m.yaml`](../configs/legacy_v1/ablation_queue_8m.yaml)), keeping data shards, purged folds, batcher RNG, optimizer, and step count identical:
+Every scientific contrast is isolated by changing **one controlled component** relative to the primary `base_8m` configuration (v3 stability & benchmark queues in [`configs/v3_stability_crypto_8m.yaml`](../configs/v3_stability_crypto_8m.yaml) and [`configs/v3_stability_crypto_multiseed_8m.yaml`](../configs/v3_stability_crypto_multiseed_8m.yaml); historical v2/v1 queues in [`configs/v2_queue_8m.yaml`](../configs/v2_queue_8m.yaml), [`configs/v2_queue_equities_8m.yaml`](../configs/v2_queue_equities_8m.yaml), and [`configs/legacy_v1/ablation_queue_8m.yaml`](../configs/legacy_v1/ablation_queue_8m.yaml)), keeping data shards, purged splits, batcher RNG, optimizer, and step count matched:
 
-| Contrast ID | Control | Treatment | Falsifiable Hypothesis |
+| Contrast ID | Control | Treatment | Evaluated Question |
 |---|---|---|---|
-| **A1 (Regularizer)** | `SIGReg` / `RDMReg` / `none` | **`PolarReg`** (`0.05` in v2) | Preserving norm–direction coupling improves crisis stress calibration and avoids over-regularizing downstream heads. |
-| **A2 (Dynamics Loss)** | Point `MSE` / Marginal `W_2` / Empirical `AW_2` | **`ou_gmm` (Coupled-OU Mixture)** | Closed-form multi-horizon Cholesky transition likelihood preserves multimodal Gamma-Flip tails without k-NN collapse in 64-D. |
-| **A3 (Surface Physics)** | Unconstrained MLP readout | **Hard Extended SSVI (`eSSVI`)** | Guarantees **0.00%** static arbitrage with per-tenor skew flexibility and lowers real-price Delta-Vega hedging error under stress. |
-| **A4 (Controlled Backbone & Mixing)** | Supervised same-backbone (`WNO+SSM+eSSVI+HAR`) & HAR-matched dense Transformers | **`NAVL-AW-JEPA` (v2)** | Tests both JEPA self-supervised pretraining gain over identical supervised training and constrained-mixing advantage over dense attention. |
-| **A5 (Cross-Modal GEX)** | `surface_only` & `micro_only` | **`multimodal`** | Joint options + microstructure encoding beats both unimodal baselines across negative-GEX liquidity dry-ups. |
-| **A6 (Sparsity Paradigm)** | Intrinsic `RDMReg` bottleneck | **PolarReg + Extrinsic 16x JumpReLU Transcoder** | Decoupling continuous predictive geometry from post-hoc sparse circuit discovery dominates intrinsic sparsity on both predictive accuracy and feature monosemanticity. |
+| **A1 & v3 Stability (Regularizer & Schedule)** | `SIGReg` / `NoReg` / `Low → High` | **`High → Low PolarReg 3/2`**, **`polar_naive`**, **`ou_fixed_cov`** | Tests sub-critical backfiring, finite-time path dependence under matched nominal & LR-weighted exposure, learned-covariance amplification (`ou_fixed_cov`), and frozen-probe vs. full-head divergence. |
+| **A2 (Dynamics Loss)** | Point `MSE` / Marginal `W_2` / Empirical `AW_2` / `ou_fixed_cov` | **`ou_gmm` (Coupled-OU Mixture)** | Evaluates closed-form multi-horizon Cholesky transition likelihood and isolates the net effect of learned state-dependent OU covariances against fixed-covariance controls. |
+| **A3 (Surface Physics)** | Unconstrained MLP readout | **Hard Extended SSVI (`eSSVI`)** | Enforces Hendriks & Martini (2019) / Corbetta et al. (2019) box-cone constraints across $[\tau_1, \tau_{12}]$ and achieves `0.00% / 0.00%` observed calendar/butterfly grid violations vs. unconstrained neural violations (`4.13%–5.45%` / `17.69%–21.35%`). |
+| **A4 (Controlled Backbone & Mixing)** | Supervised same-backbone (`W-FNO+SSM+Laplace+eSSVI+HAR`) & HAR-matched dense Transformers | **`NAVL-AW-JEPA` (joint end-to-end training)** | Evaluates joint end-to-end JEPA multi-task optimization against matched supervised deep backbones and unconstrained Transformers (reporting exact accuracy–arbitrage trade-offs). |
+| **A5 (Cross-Modal GEX)** | `surface_only` & `micro_only` | **`multimodal`** | Evaluates joint options + microstructure encoding against unimodal ablations (`Surface-Only` reaches `9.945%` IV RMSE with near-zero liquidity skill; `multimodal` preserves both surface and liquidity forecasting). |
+| **A6 (Sparsity Paradigm)** | Intrinsic `RDMReg` bottleneck | **Continuous latents + Extrinsic 16x JumpReLU Transcoder** | Decouples continuous predictive geometry from post-hoc sparse circuit discovery. |

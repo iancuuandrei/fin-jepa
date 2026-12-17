@@ -1,0 +1,4201 @@
+{
+  "sources": {
+    "confirm_stability.py": "af68dcbea160aef7e72ac7f7fab29b50431aaa85deebdcf7d36505b36a0d3138",
+    "subspace_stability_study.py": "b52601d8fdf0e652ad31a2ef9c5b39a99bf0e3ab210465a20c2e1772773fb1c7",
+    "predictor.py": "fc4dfd9488b0a9a9599ef4d09bf913a999a7ecf3cb28cd9b266d584448aecf53",
+    "ou_likelihood.py": "32465e9df3e677d9d5e15dcad9edf10450f160c6ab1033a2971f58e3d03a5108",
+    "polar_reg.py": "931d49b446f07fadccf2c712513891f383fb2754fd66a9b3e87f44fb4feb482a",
+    "objective_controls.py": "ae6d54d594aac569cc0e3c74ce1ffb8d77c7fbec84c3d7fb56d861e3a30fac81"
+  },
+  "device": "cpu",
+  "torch": "2.15.0+cpu",
+  "python": "3.12.13",
+  "levels": {
+    "polar11": [
+      0.005,
+      2.0,
+      0.2
+    ],
+    "polar32": [
+      0.005,
+      2.0,
+      0.2
+    ],
+    "sig": [
+      0.0001,
+      0.05,
+      0.005
+    ]
+  },
+  "ratios": {
+    "weak": 0.05,
+    "moderate": 0.3
+  },
+  "nominal": {
+    "polar11": 0.05,
+    "polar32": 0.05,
+    "sig": 0.002
+  },
+  "runs": [
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "low_first",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "high_first",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "low_first",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "high_first",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "low_first",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "high_first",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "low_first",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "high_first",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "low_first",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "high_first",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "low_first",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "high_first",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "low_first",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "high_first",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "low_first",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "high_first",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "low_first",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "high_first",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "low_first",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "high_first",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "low_first",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "high_first",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "low_first",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "high_first",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "low_first",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "high_first",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "low_first",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "high_first",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "low_first",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "high_first",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "low_first",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "high_first",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "low_first",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "high_first",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "low_first",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "high_first",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "low_first",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "high_first",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "low_first",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "high_first",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "low_first",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "high_first",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "low_first",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "high_first",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "low_first",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "high_first",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "low_first",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "high_first",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "low_first",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "high_first",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "low_first",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "high_first",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "low_first",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "high_first",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "low_first",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "high_first",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "low_first",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "high_first",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "low_first",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "high_first",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "mse",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "mse",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "mse",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "mse",
+      "reg": "polar11",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "mse",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "mse",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "mse",
+      "reg": "polar32",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "mse",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "mse",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "mse",
+      "reg": "sig",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "identity",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "identity",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "identity",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "identity",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "identity",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "identity",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "identity",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "learned",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "identity",
+      "reg": "none",
+      "arm": "null",
+      "experts": 1
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "identity",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "identity",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "identity",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "none",
+      "arm": "null",
+      "experts": 1
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "learned",
+      "reg": "none",
+      "arm": "null",
+      "experts": 1
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 6101,
+      "train": 331,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "mse",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "mse",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "mse",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "mse",
+      "reg": "polar11",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "mse",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "mse",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "mse",
+      "reg": "polar32",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "mse",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "mse",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "mse",
+      "reg": "sig",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "identity",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "identity",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "identity",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "identity",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "identity",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "identity",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "identity",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "learned",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "identity",
+      "reg": "none",
+      "arm": "null",
+      "experts": 1
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "identity",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "identity",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "identity",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "none",
+      "arm": "null",
+      "experts": 1
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "learned",
+      "reg": "none",
+      "arm": "null",
+      "experts": 1
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 6101,
+      "train": 449,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "mse",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "mse",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "mse",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "mse",
+      "reg": "polar11",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "mse",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "mse",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "mse",
+      "reg": "polar32",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "mse",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "mse",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "mse",
+      "reg": "sig",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "identity",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "identity",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "identity",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "identity",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "identity",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "identity",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "identity",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "learned",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "identity",
+      "reg": "none",
+      "arm": "null",
+      "experts": 1
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "identity",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "identity",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "identity",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "none",
+      "arm": "null",
+      "experts": 1
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "learned",
+      "reg": "none",
+      "arm": "null",
+      "experts": 1
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 7207,
+      "train": 331,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "mse",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "mse",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "mse",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "mse",
+      "reg": "polar11",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "mse",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "mse",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "mse",
+      "reg": "polar32",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "mse",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "mse",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "mse",
+      "reg": "sig",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "identity",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "identity",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "identity",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "identity",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "identity",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "identity",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "identity",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "learned",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "identity",
+      "reg": "none",
+      "arm": "null",
+      "experts": 1
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "identity",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "identity",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "identity",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "none",
+      "arm": "null",
+      "experts": 1
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "learned",
+      "reg": "none",
+      "arm": "null",
+      "experts": 1
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 7207,
+      "train": 449,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "mse",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "mse",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "mse",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "mse",
+      "reg": "polar11",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "mse",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "mse",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "mse",
+      "reg": "polar32",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "mse",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "mse",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "mse",
+      "reg": "sig",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "identity",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "identity",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "identity",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "identity",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "identity",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "identity",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "identity",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "learned",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "identity",
+      "reg": "none",
+      "arm": "null",
+      "experts": 1
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "identity",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "identity",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "identity",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "none",
+      "arm": "null",
+      "experts": 1
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "learned",
+      "reg": "none",
+      "arm": "null",
+      "experts": 1
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 8311,
+      "train": 331,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "mse",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "mse",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "mse",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "mse",
+      "reg": "polar11",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "mse",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "mse",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "mse",
+      "reg": "polar32",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "mse",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "mse",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "mse",
+      "reg": "sig",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "identity",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "identity",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "identity",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "identity",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "identity",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "identity",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "identity",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "learned",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "identity",
+      "reg": "none",
+      "arm": "null",
+      "experts": 1
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "identity",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "identity",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "identity",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "none",
+      "arm": "null",
+      "experts": 1
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "learned",
+      "reg": "none",
+      "arm": "null",
+      "experts": 1
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 8311,
+      "train": 449,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "mse",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "mse",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "mse",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "mse",
+      "reg": "polar11",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "mse",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "mse",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "mse",
+      "reg": "polar32",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "mse",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "mse",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "mse",
+      "reg": "sig",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "identity",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "identity",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "identity",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "identity",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "identity",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "identity",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "identity",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "learned",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "identity",
+      "reg": "none",
+      "arm": "null",
+      "experts": 1
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "identity",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "identity",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "identity",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "none",
+      "arm": "null",
+      "experts": 1
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "learned",
+      "reg": "none",
+      "arm": "null",
+      "experts": 1
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 9403,
+      "train": 331,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "mse",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "mse",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "mse",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "mse",
+      "reg": "polar11",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "mse",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "mse",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "mse",
+      "reg": "polar32",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "mse",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "mse",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "mse",
+      "reg": "sig",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "identity",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "identity",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "identity",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "identity",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "identity",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "identity",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "identity",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "learned",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "identity",
+      "reg": "none",
+      "arm": "null",
+      "experts": 1
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "identity",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "identity",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "identity",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "none",
+      "arm": "null",
+      "experts": 1
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "learned",
+      "reg": "none",
+      "arm": "null",
+      "experts": 1
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 9403,
+      "train": 449,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "mse",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "mse",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "mse",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "mse",
+      "reg": "polar11",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "mse",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "mse",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "mse",
+      "reg": "polar32",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "mse",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "mse",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "mse",
+      "reg": "sig",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "identity",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "identity",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "identity",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "identity",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "identity",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "identity",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "identity",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "learned",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "identity",
+      "reg": "none",
+      "arm": "null",
+      "experts": 1
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "identity",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "identity",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "identity",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "none",
+      "arm": "null",
+      "experts": 1
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "fixed",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "learned",
+      "reg": "none",
+      "arm": "null",
+      "experts": 1
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 10501,
+      "train": 331,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "mse",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "mse",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "mse",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "mse",
+      "reg": "polar11",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "mse",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "mse",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "mse",
+      "reg": "polar32",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "mse",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "mse",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "mse",
+      "reg": "sig",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "identity",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "identity",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "identity",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "identity",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "identity",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "identity",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "identity",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "learned",
+      "reg": "none",
+      "arm": "null",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "moderate",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "nominal",
+      "experts": 4
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "identity",
+      "reg": "none",
+      "arm": "null",
+      "experts": 1
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "identity",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "identity",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "identity",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "none",
+      "arm": "null",
+      "experts": 1
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "fixed",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "learned",
+      "reg": "none",
+      "arm": "null",
+      "experts": 1
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar11",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "learned",
+      "reg": "polar32",
+      "arm": "weak",
+      "experts": 1
+    },
+    {
+      "data": 10501,
+      "train": 449,
+      "objective": "learned",
+      "reg": "sig",
+      "arm": "weak",
+      "experts": 1
+    }
+  ]
+}

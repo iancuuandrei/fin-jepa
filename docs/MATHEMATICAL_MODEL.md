@@ -20,8 +20,8 @@ flowchart LR
 1. **Observe both markets (Section 1):** Read the 2D options implied-variance surface (including signed Dealer Gamma Exposure), high-frequency underlying order flow, and strictly causal multi-scale HAR summaries (`5m / 1h / 1d / 1w`).
 2. **Regularize latent geometry (Section 2):** Compress both streams into a 64-D state $`z_t`$ regularized by **`PolarReg`**, allowing vector radius $`\|z_t\|`$ to track stress intensity while unit direction encodes regime.
 3. **Propagate rough memory across regimes (Section 3):** Route $`z_t`$ through a **4-expert Laplace-Lift SSM** (16 strictly positive poles) that captures rough volatility memory ($`H \approx 0.1`$) across `+5m, +20m, +75m, +5h`.
-4. **Match multi-horizon conditional laws causally (Section 4):** Train the predictor with closed-form **Coupled-OU Mixture Likelihood (`ou_gmm`)**, bounding bicausal $\mathcal{AW}_2^2$ via the bicausal Talagrand inequality (with empirical Adapted-Sinkhorn `aw2` retained for ablation A2).
-5. **Decode arbitrage-free option surfaces (Section 5):** Project predicted states through **Hard Extended SSVI (`HardESSVISurfaceHead`)** with masked causal ATM anchor modulation, guaranteeing **0.00% static arbitrage** across all strikes and maturities.
+4. **Match multi-horizon conditional laws causally (Section 4):** Train the predictor with closed-form **Coupled-OU Mixture Likelihood (`ou_gmm`)** (plus the frozen step-0 temporal covariance control `ou_fixed_cov` for isolating learned-covariance effects and empirical Adapted-Sinkhorn `aw2` for ablation A2).
+5. **Decode arbitrage-free option surfaces (Section 5):** Project predicted states through **Hard Extended SSVI (`HardESSVISurfaceHead`)** with masked causal ATM anchor modulation, enforcing Hendriks & Martini (2019) / Corbetta et al. (2019) box-cone constraints across $[\tau_1, \tau_{12}]$ and yielding `0.00% / 0.00%` observed calendar/butterfly grid violations.
 6. **Inspect circuits & hedge real options (Sections 6–7):** Fit a post-hoc **16x JumpReLU Sparse Transcoder** on frozen latents and evaluate on real-price **Delta-Vega hedging PnL & CVaR-95**.
 
 ---
@@ -85,30 +85,58 @@ A_{ab}(X) \;=\; \frac{1}{2}\sum_{k=1}^{L-1}\Big(\tilde{X}_{k+\frac{1}{2}}^{a}\,\
 
 ---
 
-## 2. Shaping the 64-D Latent Space (`PolarReg`)
+## 2. Shaping the 64-D Latent Space (`PolarReg`, `polar_naive`, and 17-Knot `SIGReg`)
 
-**The problem:** A Joint-Embedding Predictive Architecture (JEPA) predicts future embeddings from past embeddings. Without a regularizer, the encoder cheats by outputting the same constant vector everywhere (**representation collapse**).
+**The problem:** A Joint-Embedding Predictive Architecture (JEPA) predicts future embeddings from past embeddings. Without a regularizer, the encoder can collapse representations onto a low-dimensional subspace (**dimensional collapse**).
 
-**Why standard Gaussian regularizers hurt finance:** Recent JEPA regularizers like `SIGReg` force embeddings into an isotropic Gaussian $`\mathcal{N}(0, I_d)`$. Write any embedding vector in **polar coordinates** as $`u_i = \rho_i \hat{u}_i`$, where:
-- $`\rho_i = \|u_i\|_2`$ is the **radius** (magnitude / intensity), and
-- $`\hat{u}_i = u_i / \rho_i \in \mathbb{S}^{d-1}`$ is the **angle** (unit direction).
+**Three implemented anti-collapse regularizers (`src/fin_jepa/losses/polar_reg.py`):**
 
-An isotropic Gaussian forces radius and direction to be **statistically independent** ($`\rho \perp \hat{u}`$)—squashing calm days and 5-sigma liquidity crashes onto the same average shell.
-
-**Our solution — `PolarReg` (Das & Chaudhari, [arXiv:2611.31216](https://arxiv.org/abs/2611.31216)):** Match the radial marginal and the angular marginal **separately**, without forcing independence:
+1. **Detached-target `PolarReg` (Das & Chaudhari, [arXiv:2611.31216](https://arxiv.org/abs/2611.31216), Eq. 10):** Match radial ($\chi_d$) and hyperspherical ($\mathbb{S}^{d-1}$) marginals separately without forcing radial–angular independence. Let $r_i = \|z_i\|_2$, $\tilde{r}_i = \max(r_i, \epsilon_{\mathrm{norm}})$ ($\epsilon_{\mathrm{norm}} = 10^{-6}$), $u_i = z_i / \tilde{r}_i$, rank-matched $\chi_d$ quantile $r_i^*$, and rank-matched pairwise cosine gap $\delta_{ij} = q_{ij} - u_i^\top u_j$ ($i \neq j$, $\delta_{ii} = 0$) against exact uniform-$\mathbb{S}^{d-1}$ quantiles $q_{ij}$. The tangent-projected Gauss–Newton step is
 
 ```math
-\mathcal{L}_{\mathrm{PolarReg}}(U) \;=\; \frac{1}{b\,d}\sum_{r=1}^{b}\left(\rho_{(r)} - q_r^{\chi}\right)^2 \;+\; \frac{d}{m}\sum_{r=1}^{m}\left(S_{(r)} - q_r^{\mathrm{sphere}}\right)^2
+g_i = (I_d - u_i u_i^\top)\sum_{j \neq i}\delta_{ij} u_j, \qquad \alpha = \frac{\sum_{i<j} c_{ij}\delta_{ij}}{\max(\sum_{i<j} c_{ij}^2,\; \epsilon_{\mathrm{gn}})}, \qquad c_{ij} = g_i^\top u_j + g_j^\top u_i
 ```
 
-- $`\rho_{(r)}`$ are the sorted batch norms, matched against exact chi-distribution quantiles $`q_r^{\chi} = F_{\chi_d}^{-1}\!\big((r - 0.5)/b\big)`$.
-- $`S_{(r)}`$ are the $`m = b(b-1)/2`$ sorted pairwise cosines $`\langle \hat{u}_i, \hat{u}_j \rangle`$, matched against exact uniform-sphere quantiles $`q_r^{\mathrm{sphere}}`$ (where $`(1 + S)/2 \sim \mathrm{Beta}((d-1)/2,\,(d-1)/2)`$).
-- The $`1/d`$ and $`d`$ factors keep both loss terms $`O(1)`$ across all latent dimensions (`32, 48, 64`).
+with $\epsilon_{\mathrm{gn}} = 10^{-12}$, extrapolated radius $\hat{r}_i = (1 - \eta_r) r_i + \eta_r r_i^*$, retracted direction $\hat{u}_i = (u_i + \eta_a \alpha g_i) / \max(\|u_i + \eta_a \alpha g_i\|_2, \epsilon_{\mathrm{norm}})$, detached target $z_i^* = \hat{r}_i \hat{u}_i$, and loss
 
-> [!TIP]
-> **Intuition:** Because `PolarReg` does *not* enforce $`\rho \perp \hat{u}`$, the encoder is free to place calm states at small norms in one directional cone and Gamma-Flip stress states at large norms in another cone—giving us an automatic stress gauge ($`\|z_t\|`$) and regime classifier ($`z_t / \|z_t\|`$).
+```math
+\mathcal{L}_{\mathrm{Polar}}(Z) \;=\; \frac{1}{B\,d}\sum_{i=1}^{B} \|z_i - \mathrm{sg}(z_i^*)\|_2^2
+```
 
-*Implementation:* [`PolarRegLoss`](../src/fin_jepa/losses/polar_reg.py) (with `SIGRegLoss` and `RDMRegLoss` included for ablation A1).
+(tested at $(\eta_r, \eta_a) = (1, 1)$ for `PolarReg 1/1` and $(3, 2)$ for `PolarReg 3/2`).
+
+2. **Direct quantile matching (`polar_naive`):** Differentiates directly through sorted norms and pairwise cosines without target detachment (using smoothed norm $\sqrt{\|z_i\|_2^2 + \epsilon_{\mathrm{norm}}}$ and cosines clamped to $[-1 + \epsilon_{\mathrm{norm}}, 1 - \epsilon_{\mathrm{norm}}]$):
+
+```math
+\mathcal{L}_{\mathrm{naive}}(Z) \;=\; \frac{1}{B\,d}\sum_{i=1}^{B}\left(r_{(i)} - r_i^*\right)^2 \;+\; \frac{d}{\binom{B}{2}}\sum_{m=1}^{\binom{B}{2}}\left(\langle u, v\rangle_{(m)} - q_m\right)^2
+```
+
+3. **Implemented 17-knot Epps–Pulley `SIGReg` (Balestriero & LeCun, [arXiv:2511.08544](https://arxiv.org/abs/2511.08544), Alg. 1):** Draws $S = 256$ isotropic unit slices $v_s \sim \mathrm{Unif}(\mathbb{S}^{d-1})$ per step and integrates via `torch.trapezoid` over $K = 17$ uniform knots $t_k = -5 + k\Delta t$ ($\Delta t = 0.625$) on $[-5, 5]$ with weight $w(t) = e^{-t^2/2}$ and trapezoidal weights $\{a_k\}_{k=0}^{16}$:
+
+```math
+\mathcal{L}_{\mathrm{SIG}}^{\mathrm{quad}}(Z) \;=\; \frac{B}{S}\sum_{s=1}^{S}\sum_{k=0}^{K-1} a_k\, w(t_k)\left|\frac{1}{B}\sum_{i=1}^{B} e^{\mathrm{i} t_k v_s^\top z_i} - e^{-t_k^2/2}\right|^2
+```
+
+### 2.1 Implementation-Faithful Geometric & Quadrature Properties (Section 3.3 of Manuscript)
+
+- **Embedding-space subspace invariance (Proposition 1):** On any proper subspace $V \subsetneq \mathbb{R}^d$ with $\|z_i\|_2 > \epsilon_{\mathrm{norm}}$, both detached-target `PolarReg` (where $\|u_i + \eta_a\alpha g_i\|_2 \ge 1$ unconditionally, including $\sum c_{ij}^2 = 0 \implies \alpha = 0$) and `polar_naive` satisfy $P_{V^\perp}\nabla_{z_i}\mathcal{L}_{\mathrm{reg}}(Z) = 0$, with conditional local $O(\epsilon)$ orthogonal gradient scaling under non-degenerate distinct norms/cosines. *Parameter-space caveat:* full neural-network updates act via $\Delta Z \approx -\eta J_\theta J_\theta^\top \nabla_Z\mathcal{L}$, so parameter steps and auxiliary losses can still inject orthogonal components.
+- **Exact `PolarReg` radial derivative & linear restoring lower bound (Proposition 2):** Letting $c_i := \langle u_i, \hat{u}_i \rangle = (1 + \eta_a^2\alpha^2\|g_i\|_2^2)^{-1/2} \in (0, 1]$, the exact radial derivative under stop-gradient retains $c_i$:
+
+```math
+\frac{\partial \mathcal{L}_{\mathrm{Polar}}}{\partial r_i} \;=\; \frac{2}{B\,d}\big[r_i - \hat{r}_i c_i\big] \;=\; \frac{2}{B\,d}\Big[\big(1 + (\eta_r - 1)c_i\big) r_i - \eta_r c_i r_i^*\Big]
+```
+
+yielding universal linear restoring bounds $\frac{2}{Bd}(r_i - \eta_r r_i^*) \le \frac{\partial\mathcal{L}_{\mathrm{Polar}}}{\partial r_i} \le \frac{2\eta_r}{Bd}r_i$ for every $\eta_r \ge 1, \eta_a \ge 0$, inward strengthening whenever $\hat{r}_i < 0$ ($r_i > \frac{\eta_r}{\eta_r - 1} r_i^*$, i.e. $r_i > \frac{3}{2} r_i^*$ for $\eta_r = 3$), and an unbounded linear large-mean-shift lower bound (pre-AdamW).
+- **Four-regime discrete 17-knot `SIGReg` quadrature & Bessel-function spherical average (Theorem 1):** Unlike idealized continuous $F_\infty(s) = \sqrt{\pi} s e^{-s^2/4}$ or truncated continuous decay $O(s^{-1}e^{-t_{\max}^2})$, the implemented 17-knot uniform trapezoidal gradient $\nabla_\mu \mathcal{L}_{\mathrm{SIG}}^{\mathrm{quad}} = \frac{2}{S}\sum_s v_s \sum_i \sum_k a_k t_k e^{-t_k^2}\sin(t_k v_s^\top(\tilde{z}_i + \mu))$ is (a) **strictly periodic** on any fixed slice ($T_s = 2\pi/\Delta t = 16\pi/5 \approx 10.0531$, reversing sign on $(5.027, 10.053)$), (b) **uniformly bounded** by $\frac{1}{B}\|\nabla_\mu \mathcal{L}_{\mathrm{SIG}}^{\mathrm{quad}}\|_2 \le C_{\mathrm{quad}} := 2\sum_{k=0}^{16} a_k |t_k| e^{-t_k^2} \approx 1.8642$, and (c) has exact isotropic $d$-dimensional **Bessel-function spherical expectation**:
+
+```math
+\mathbb{E}_{v \sim \mathrm{Unif}(\mathbb{S}^{d-1})}\!\left[\frac{1}{B}\langle \hat{\mu}, \nabla_\mu \mathcal{L}_{\mathrm{SIG}}^{\mathrm{quad}}\rangle\right] \;=\; 2\sum_{k:\,t_k\neq 0} a_k |t_k| e^{-t_k^2}\Gamma\!\left(\frac{d}{2}\right)\left(\frac{2}{|t_k|R}\right)^{\frac{d}{2}-1} J_{\frac{d}{2}}(|t_k|R) \;=\; O\!\left(R^{-(d-1)/2}\right)
+```
+
+For $d = 64$, this decays as $O(R^{-31.5})$ (peaking at $+0.122$ near $R = 8.1$, falling to $+2.4 \times 10^{-3}$ vs. $\pm 6.7 \times 10^{-3}$ 256-slice SE at $R = 40$, and $< 2.1 \times 10^{-7}$ for $R \ge 60$).
+- **Fixed-distribution batch-size scaling (Proposition 3):** Holding data distribution, weights, and slice count fixed, `SIGReg`'s Frobenius gradient ratio scales as $\Theta_p(B)$ under non-null population discrepancy and $O_p(\sqrt{B})$ under the isotropic Gaussian null, while `PolarReg` is $O_p(1)$.
+
+*Implementation:* [`PolarRegLoss`](../src/fin_jepa/losses/polar_reg.py) and [`SIGRegLoss`](../src/fin_jepa/losses/polar_reg.py) (plus `RDMRegLoss` for historical ablation A1). Effective rank follows Roy & Vetterli (2007) using **unsquared** singular values $p_k = \sigma_k / \sum_j \sigma_j$.
 
 ---
 
@@ -157,10 +185,10 @@ In [`LaplaceLiftMoEPredictor`](../src/fin_jepa/models/predictor.py), **$`E = 4`$
 When the encoder targets stationary unit coordinate variance and each regime expert evolves a completely monotone decay kernel $`G_e(h) = \sum_{k=1}^M w_{e,k} e^{-\alpha_{e,k} h}`$ ($`\sum_k w_{e,k} = 1`$), those two assumptions already specify the **exact joint Gaussian conditional covariance** across all forecast horizons $`h_1 < \dots < h_H`$ via the superposition-of-OU Schur complement:
 
 ```math
-\mathrm{Cov}_e(h_a, h_b \mid z_t) \;=\; G_e(|h_a - h_b|) \;-\; G_e(h_a)\,G_e(h_b)
+\Sigma_{i,e}[a, b] \;=\; G_{i,e}(|h_a - h_b|) \;-\; G_{i,e}(h_a)\,G_{i,e}(h_b) \;+\; \epsilon_{\mathrm{jit}}\,\delta_{ab}, \qquad \epsilon_{\mathrm{jit}} = 10^{-4}
 ```
 
-This adds **zero extra covariance parameters** (the same poles and weights define both the mean persistence and the exact $`H \times H`$ cross-horizon covariance) and solves three structural weaknesses of empirical Sinkhorn losses simultaneously:
+where $\delta_{ab}$ is the Kronecker delta. To isolate the net effect of learned state-dependent covariances without changing the conditional mean predictor, the fixed temporal covariance control (`ou_fixed_cov`) computes the step-0 router-weighted average $\bar{\Sigma} = \mathbb{E}_i[\sum_e \pi_{i,e}\Sigma_{i,e}]$ inside an isolated 8-batch RNG fork and freezes $\Sigma_{i,e} \equiv \bar{\Sigma}$ throughout training. This coupled-OU structure adds **zero extra covariance parameters** (the same poles and weights define both the mean persistence and the $`H \times H`$ cross-horizon covariance) and solves three structural weaknesses of empirical Sinkhorn losses simultaneously:
 
 1. **Exact Cross-Horizon Correlation & Zero k-NN Curse of Dimensionality:** In 64 dimensions at batch size 1024, nearest-neighbor conditioning collapses toward unconditional batch draws; a $`4 \times 4`$ Cholesky solve in [`CoupledOUMixtureLoss`](../src/fin_jepa/losses/ou_likelihood.py) evaluates the exact joint likelihood cleanly with zero particles or neighbor bias.
 2. **True Multimodality (One Regime Per Path):** Rather than collapsing the 4 experts into a single moment-matched Gaussian before scoring, we retain each expert as a distinct mixture component over the full $`H`$-step trajectory via `logsumexp`:
@@ -266,29 +294,29 @@ Therefore both calendar monotonicity and Durrleman convexity hold analytically f
 
 </details>
 
-### 5.1 Per-Tenor Extended SSVI & Causal ATM Anchor (v2)
+### 5.1 Per-Tenor Extended SSVI & Causal ATM Anchor (`HardESSVISurfaceHead`)
 
-Global 3-parameter SSVI forces a single spot–vol correlation $`\rho`$ across all 12 maturities, limiting accuracy when short-dated (`1d–7d`) and long-dated (`90d–180d`) smiles decouple. In v2, [`HardESSVISurfaceHead`](../src/fin_jepa/surface/no_arbitrage.py) implements the **Extended SSVI (eSSVI)** per-tenor parameterization of Hendriks & Martini (2019) and Corbetta, Cohort, Laachir, & Martini (2019), assigning each tenor $`j \in \{1,\dots,12\}`$ its own $`(\theta_j, \rho_j, \psi_j)`$ via strictly nested box-cone variables:
+Global 3-parameter SSVI forces a single spot–vol correlation $`\rho`$ across all 12 maturities, limiting accuracy when short-dated (`1d–7d`) and long-dated (`90d–180d`) smiles decouple. [`HardESSVISurfaceHead`](../src/fin_jepa/surface/no_arbitrage.py) implements the **Extended SSVI (eSSVI)** per-tenor parameterization of Hendriks & Martini (2019) and Corbetta, Cohort, Laachir, & Martini (2019) (building on Gatheral & Jacquier, 2014, Thms. 4.1–4.2), assigning each tenor $`j \in \{1,\dots,12\}`$ strictly increasing ATM total variances $\theta_j$ and wing coordinates:
 
 ```math
-u_j = \psi_j(1 + \rho_j) \ge 0, \qquad v_j = \psi_j(1 - \rho_j) \ge 0, \qquad \theta_j \ge \theta_{j-1}
+u_j = \psi_j(1 + \rho_j) \ge 0, \qquad v_j = \psi_j(1 - \rho_j) \ge 0, \qquad u_j \in \left[u_{j-1},\; \min\!\left(\mathrm{cap}_j,\; \frac{\theta_j}{\theta_{j-1}} u_{j-1}\right)\right]
 ```
 
-Constraining increments $`\Delta u_j \ge 0`$, $`\Delta v_j \ge 0`$ along maturity $`\tau_j`$ with $`\max(u_j, v_j) \le \min(4,\, 4\theta_j / \psi_j)`$ (and an explicit masked strictly-causal ATM anchor [`extract_causal_anchor_theta`](../src/fin_jepa/surface/no_arbitrage.py) computed solely from visible context cells) unlocks per-tenor skew flexibility while preserving **0.00%** calendar and Durrleman butterfly arbitrage across all 12 tenors.
+(and identically for $v_j$, with safety margin $1.96 < 2.0$ and masked strictly-causal ATM anchor [`extract_causal_anchor_theta`](../src/fin_jepa/surface/no_arbitrage.py) computed solely from visible context cells). These box-cone constraints are sufficient for calendar monotonicity and SSVI butterfly bounds across the linearly interpolated tenor span $[\tau_1, \tau_{12}]$. Independently, [`static_arbitrage_diagnostics`](../src/fin_jepa/surface/no_arbitrage.py) evaluates finite-difference grid checks on the $16 \times 12$ grid (tolerance $-10^{-6}$), reporting calendar violation rate over $16 \times 11 = 176$ adjacent tenor pairs and butterfly violation rate over $14 \times 12 = 168$ interior strike–tenor nodes separately (never summed).
 
 ---
 
-## 6. Joint Objective & Post-Hoc Sparse Interpretability
+## 6. Joint End-to-End Objective & Post-Hoc Sparse Interpretability
 
-### 6.1 End-to-End World-Model Loss
+### 6.1 Joint End-to-End Multi-Task Optimization
 
-All components train jointly with an exponential-moving-average target encoder ($`\tau_{\mathrm{EMA}} = 0.996`$, stop-gradient):
+`NAVL-AW-JEPA` is trained via **joint end-to-end multi-task optimization** (not separate pretraining and fine-tuning) with an exponential-moving-average target encoder ($`\tau_{\mathrm{EMA}} = 0.996`$, stop-gradient):
 
 ```math
-\mathcal{L}_{\mathrm{total}} \;=\; 1.0\,\mathcal{L}_{\mathrm{trans}} \;+\; \lambda_{\mathrm{reg}}\,\mathcal{L}_{\mathrm{PolarReg}} \;+\; 0.25\,\mathcal{L}_{\mathrm{eSSVI}}^{\mathrm{obs}} \;+\; 0.25\,\mathcal{L}_{\mathrm{liq}} \;+\; 0.01\,\mathcal{L}_{\mathrm{MoE}}
+\mathcal{L}_{\mathrm{total}} \;=\; 1.0\,\mathcal{L}_{\mathrm{trans}} \;+\; \lambda_t\,\mathcal{L}_{\mathrm{reg}} \;+\; 0.25\,\mathcal{L}_{\mathrm{surf}} \;+\; 0.25\,\mathcal{L}_{\mathrm{liq}} \;+\; 0.01\,\mathcal{L}_{\mathrm{bal}}
 ```
 
-where $`\lambda_{\mathrm{reg}} = 0.05`$ in v2 (`0.50` in legacy v1) and $`\mathcal{L}_{\mathrm{liq}}`$ supervises future realized-vol and spread log-ratios $`\big(\ln(\mathrm{RV}_{t+h}/\mathrm{RV}_t),\;\ln(\mathrm{spread}_{t+h}/\mathrm{spread}_t)\big)`$ conditioned on strictly causal 7-day multi-scale HAR features (Corsi, 2009).
+where $\lambda_t$ is either a constant weight (nominal or $\gamma_0$-calibrated) or a piecewise $\gamma_0$-calibrated schedule (`High → Low` vs. `Low → High` across `[0, 300)`, `[300, 600)`, `[600, 3750)`), and $\mathcal{L}_{\mathrm{liq}}$ supervises future realized-vol and spread log-ratios $\big(\ln(\mathrm{RV}_{t+h}/\mathrm{RV}_t),\;\ln(\mathrm{spread}_{t+h}/\mathrm{spread}_t)\big)$ with a causal 12-feature 7-day Corsi HAR (2009) residual skip.
 
 ### 6.2 Post-Hoc 16x JumpReLU Temporal Sparse Transcoder
 
@@ -345,14 +373,18 @@ Across purged out-of-sample folds, we report **hedged PnL RMSE**, **95% Conditio
 1. **Corsi, F. (2009).** A simple approximate long-memory model of realized volatility. *Journal of Financial Econometrics*, 7(2), 174–196.
 2. **Gatheral, J., & Jacquier, A. (2014).** Arbitrage-free SVI volatility surfaces. *Quantitative Finance*, 14(1), 59–71.
 3. **Kyle, A. S., & Obizhaeva, A. A. (2016).** Market microstructure invariance: Empirical hypotheses. *Econometrica*, 84(4), 1345–1404.
-4. **Backhoff-Veraguas, J., Beiglböck, M., Lin, Y., & Zalashko, A. (2016).** Causal transport in discrete time and applications. *arXiv:1606.04062*.
-5. **Hendriks, S., & Martini, C. (2019).** The extended SSVI volatility surface. *SSRN 2971502*.
-6. **Corbetta, J., Cohort, P., Laachir, I., & Martini, C. (2019).** Robust calibration and arbitrage-free interpolation of SSVI slices. *arXiv:1804.04924*.
+4. **Backhoff-Veraguas, J., Beiglböck, M., Lin, Y., & Zalashko, A. (2017).** Causal transport in discrete time and applications. *SIAM Journal on Optimization*, 27(4), 2528–2562.
+5. **Hendriks, S., & Martini, C. (2019).** The extended SSVI volatility surface. *Journal of Computational Finance*, 22(5), 25–39.
+6. **Corbetta, J., Cohort, P., Laachir, I., & Martini, C. (2019).** Robust calibration and arbitrage-free interpolation of SSVI slices. *Decisions in Economics and Finance*, 42(2), 665–677.
 7. **Feydy, J., Séjourné, T., Vialard, F.-X., Amari, S., Trouvé, A., & Peyré, G. (2019).** Interpolating between optimal transport and MMD using Sinkhorn divergences. *AISTATS 2019*.
-8. **Backhoff-Veraguas, J., Bartl, D., Beiglböck, M., & Eder, M. (2020).** Adapted Wasserstein distances and stability in mathematical finance. *Finance and Stochastics*, 24, 601–632.
-9. **Gunasingam, M., & Wong, T.-K. L. (2024).** Adapted optimal transport between Gaussian processes in discrete time. *arXiv:2404.06625*.
-10. **Eckstein, S., & Pammer, G. (2024).** Computational methods for adapted optimal transport. *Annals of Applied Probability*.
+8. **Backhoff-Veraguas, J., Bartl, D., Beiglböck, M., & Eder, M. (2020).** Adapted Wasserstein distances and stability in mathematical finance. *Finance and Stochastics*, 24(3), 601–632.
+9. **Gunasingam, M., & Wong, T.-K. L. (2025).** Adapted optimal transport between Gaussian processes in discrete time. *Electronic Communications in Probability*, 30, 1–14.
+10. **Eckstein, S., & Pammer, G. (2024).** Computational methods for adapted optimal transport. *The Annals of Applied Probability*, 34(1A), 675–713.
 11. **Balestriero, R., & LeCun, Y. (2025).** LeJEPA: Provable and scalable self-supervised learning without the heuristics. *arXiv:2511.08544*.
 12. **Feng, Y., Liao, B., Ng, S. K., & Liang, Y. (2026).** Does Joint-Embedding Predictive Architecture pretraining help time series forecasting? *arXiv:2609.31680*.
-13. **Merchant, et al. (2026).** Towards financial world modeling (`Market-1T`). *arXiv:2610.09048*.
+13. **Merchant, H., Guthrie, A., Mahns, S., Balestriero, R., & Levy, B. (2026).** Towards financial world modeling (`Market-1T`). *arXiv:2610.09048*.
 14. **Das, R., & Chaudhari, P. (2026).** LeJEPA features are not isotropic, and should not be. *arXiv:2611.31216*.
+15. **Epps, T. W., & Pulley, L. B. (1983).** A test for normality based on the empirical characteristic function. *Biometrika*, 70(3), 723–726.
+16. **Roy, O., & Vetterli, M. (2007).** The effective rank: A measure of effective dimensionality. *EUSIPCO*, 606–610.
+17. **Künsch, H. R. (1989).** The jackknife and the bootstrap for general stationary observations. *The Annals of Statistics*, 17(3), 1217–1241.
+18. **Holm, S. (1979).** A simple sequentially rejective multiple test procedure. *Scandinavian Journal of Statistics*, 6(2), 65–70.

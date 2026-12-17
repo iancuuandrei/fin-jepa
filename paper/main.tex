@@ -1,3 +1,4 @@
+\ifx\XeTeXversion\undefined\pdfoutput=1\fi
 \documentclass[11pt,letterpaper]{article}
 
 \usepackage[margin=0.95in]{geometry}
@@ -19,8 +20,10 @@
 
 \setlist[itemize]{leftmargin=1.4em,itemsep=2pt,topsep=4pt}
 \setlist[enumerate]{leftmargin=1.4em,itemsep=2pt,topsep=4pt}
+\emergencystretch=1.8em
 
 \newtheorem{proposition}{Proposition}
+\newtheorem{theorem}{Theorem}
 \newtheorem{remark}{Remark}
 
 \newcommand{\R}{\mathbb{R}}
@@ -49,7 +52,7 @@
   Faculty of Mathematics and Computer Science, Babe\c{s}-Bolyai University\\
   Cluj-Napoca, Romania\\
   \texttt{andrei.iancu111@gmail.com}\\[6pt]
-  \small\textit{Independent research project; code and reproducible artifacts at \url{https://github.com/iancuuandrei/fin-jepa}.}
+  \small\textit{Independent research project; code and archived results at \url{https://github.com/iancuuandrei/fin-jepa}.}
 }
 
 \date{17 December 2026}
@@ -58,15 +61,12 @@
 \maketitle
 
 \begin{abstract}
-Anti-collapse regularizers for Joint-Embedding Predictive Architectures (JEPAs)---such as LeJEPA's isotropic Gaussian penalty (\SIGReg{}) and the non-isotropic radial--angular penalty (\PolarReg{})---are commonly compared at fixed nominal loss weights $\lambda$ under the assumption that stronger regularization monotonically prevents collapse. We show that in \emph{probabilistic} JEPAs with learned transition covariances, this assumption fails sharply. Across $1{,}265$ controlled CPU synthetic experiments, a 49-model locked confirmatory benchmark ($4{,}096$ untouched test windows, SHA-256 verified) on a 9.74M-parameter multimodal financial world model (\texttt{BTC+ETH}, $235{,}910$ train origins, 3 seeds), and an independent 3-seed U.S.\ equities benchmark (\texttt{SPY+QQQ}, $9{,}656$ train origins), regularized training obeys a \textbf{scale-calibrated three-regime law}:
-(i)~\textbf{sub-critical backfiring}, where weak regularization ($\gamma_0 \approx 0.05$ step-0 gradient ratio) \emph{worsens} collapse below unregularized training (\NoReg{}) for both \PolarReg{} ($3.0 \pm 0.6$ vs.\ $12.8 \pm 3.5$ rank) and \SIGReg{} ($6.2 \pm 4.7$);
-(ii)~\textbf{over-regularized isotropic noise-washing}, where uncalibrated \SIGReg{} ($\lambda = 0.05$, $\gamma_0 = 16.0$ at $B=1024$) reaches deceptive $60.2/64$ rank while collapsing frozen-$z_t$ probes to $+0.105 \pm 0.005$ Spread $R^2$ (hidden in end-to-end metrics by skip connections); and
-(iii)~\textbf{a non-isotropic sweet spot} preserving high rank ($48.3$--$51.6/64$) and rich frozen representations ($+0.281$--$+0.321$ Spread $R^2$).
-
-We isolate three causal mechanisms:
-(1)~\textbf{finite-time path dependence}, where swapping only the first 600 steps between front-loaded (\textsc{High}$\to$\textsc{Low}) and back-loaded (\textsc{Low}$\to$\textsc{High}) \PolarReg{} at $1.000000\times$ identical nominal and LR-weighted exposure ($\sum\lambda_t$, $\sum\eta_t\lambda_t$) separates test rank by $+30.2$ ($48.3$ vs.\ $18.1$) and doubles frozen-probe Spread $R^2$ ($+0.281$ vs.\ $+0.139$, $3/3$ seeds, zero overlap);
-(2)~\textbf{learned covariance amplification}, where freezing step-0 temporal OU covariance rescues weak \PolarReg{} by $7.3\times$ in rank ($3.0 \to 21.8$) and $2.35\times$ in probe Spread $R^2$ ($+0.111 \to +0.261$, $3/3$ zero overlap); and
-(3)~\textbf{tail-gradient and batch-size geometry}, proved analytically to explain both Seed-47 \SIGReg{} runaway explosion ($\|z\| = 1{,}011$ at $\gamma_0 = 0.30$) and why $4\times$ smaller batch size ($B=256$) moves \SIGReg{} into the healthy equities regime (rank $42.2$, RV $R^2 = +0.285$). On confirmatory crypto test, front-loaded \NAVL{} attains $0.00\%$ static arbitrage and $9.98\%$ IV RMSE, outperforming HAR-RV ($12.82\%$), LightGBM ($12.98\%$), PCA-VAR ($13.41\%$), unconstrained MLP-JEPA ($11.07\%$, $25.5\%$ arb), and arbitrage-free SSVI-AR(1) ($14.47\%$, $\pH = 0.0048$), while beating identical supervised backbones by $+10.3$ pp in RV $R^2$. We report candidly where 1D LightGBM ($+0.342$ RV $R^2$) and classical single-step hedging remain ahead.
+Anti-collapse regularizers for Joint-Embedding Predictive Architectures (JEPAs)---such as LeJEPA's isotropic \SIGReg{} and non-isotropic \PolarReg{}---are commonly compared at fixed nominal weights $\lambda$ under the assumption that stronger regularization monotonically improves representations. We show that in probabilistic JEPAs with learned transition covariances, this assumption fails. Across $1{,}265$ controlled CPU synthetic runs, a 49-model real-market cryptocurrency benchmark (\texttt{BTC+ETH}, 9.74M parameters, $4{,}096$ held-out test windows, 3 seeds), and a separate 9-model U.S.\ equities liquidity study (\texttt{SPY+QQQ}, $B=512$, 3 seeds), we report five findings:
+(1)~\emph{sub-critical backfiring}, where weak regularization calibrated to step-0 gradient ratio $\gamma_0 \approx 0.05$ worsens collapse below unregularized training (\NoReg{}) for both \PolarReg{} ($3.0$ vs.\ $12.8$ effective rank) and \SIGReg{} ($6.2$);
+(2)~\emph{persistent finite-time path dependence}, where swapping only the first 600 steps between front-loaded (\textsc{High}$\to$\textsc{Low}) and back-loaded (\textsc{Low}$\to$\textsc{High}) \PolarReg{} at matched nominal and learning-rate-weighted exposure separates test rank ($48.3$ vs.\ $18.1$) and frozen-probe Spread $R^2$ ($+0.281$ vs.\ $+0.139$) after $3{,}150$ common steps;
+(3)~\emph{learned-covariance amplification}, where freezing step-0 temporal Ornstein--Uhlenbeck covariance raises weak \PolarReg{} rank $7.2\times$ ($3.0 \to 21.8$) and frozen Spread $R^2$ $2.35\times$;
+(4)~\emph{rank--accessibility divergence}, where uncalibrated \SIGReg{} ($\lambda = 0.05$) reaches $60.2/64$ rank yet only $+0.105$ frozen Spread $R^2$; and
+(5)~exact embedding-space and 17-knot discrete-quadrature results contrasting \PolarReg{}'s linear radial restoring lower bound with \SIGReg{}'s uniformly bounded, periodic quadrature gradient and $O(R^{-(d-1)/2})$ spherical-average decay. On crypto options, stabilized \NAVL{} achieves $0.00\%$ grid arbitrage violations and $9.98\%$ IV RMSE, outperforming arbitrage-free SSVI-AR(1) ($14.47\%$) with transparent trade-offs against unconstrained Transformers ($9.57\%$) and LightGBM.
 \end{abstract}
 
 \noindent\textbf{Keywords:} joint-embedding predictive architecture; representation collapse; \PolarReg{}; \SIGReg{}; path dependence; Ornstein--Uhlenbeck likelihood; implied-volatility surface; Extended SSVI.
@@ -75,234 +75,337 @@ We isolate three causal mechanisms:
 \section{Introduction}
 \label{sec:intro}
 
-Joint-Embedding Predictive Architectures (JEPAs) learn world models by predicting future latent states from past context rather than reconstructing high-dimensional observation noise \citep{lecun2022path,assran2023ijepa,bardes2024vjepa}. Because a JEPA has no observation decoder forcing every coordinate to stay active, preventing representation collapse depends on the interaction between the predictive objective and an explicit anti-collapse regularizer. Recently, LeJEPA \citep{balestriero2025lejepa} introduced Sketched Isotropic Gaussian Regularization (\SIGReg{}), matching random 1D projections of embeddings to $\mathcal{N}(0, 1)$ via the Epps--Pulley characteristic-function test \citep{epps1983test}. \citet{das2026polarreg} then showed that forcing isotropic Gaussianity conflicts with predictive alignment because isotropy demands statistical independence between radial norm $\|z\|_2$ and direction $z/\|z\|_2$, proposing \PolarReg{} to match radial ($\chi_d$) and hyperspherical ($\mathbb{S}^{d-1}$) marginals separately.
+Joint-Embedding Predictive Architectures (JEPAs) learn representations by predicting future latent states from past context rather than reconstructing observation-space noise \citep{lecun2022path,assran2023ijepa,bardes2024vjepa}. Without a pixel or observation decoder enforcing active coordinates, preventing complete or dimensional collapse \citep{jing2022dimensional} relies on the interplay between the latent predictive objective and explicit anti-collapse regularization. LeJEPA \citep{balestriero2025lejepa} introduced Sketched Isotropic Gaussian Regularization (\SIGReg{}), matching random 1D projections of embeddings to $\mathcal{N}(0, 1)$ via the Epps--Pulley characteristic-function test \citep{epps1983test}. \citet{das2026polarreg} subsequently demonstrated that forcing isotropic Gaussianity conflicts with predictive alignment because isotropy enforces independence between radial norm $\|z\|_2$ and unit direction $z/\|z\|_2$, proposing \PolarReg{} to match radial ($\chi_d$) and hyperspherical ($\mathbb{S}^{d-1}$) marginals separately.
 
-When applying \SIGReg{} and \PolarReg{} to a \emph{probabilistic} temporal JEPA with learned conditional covariances---specifically, a 9.74M-parameter financial world model coupling 2D implied-volatility surfaces and order-book microstructure---we encountered a striking empirical paradox. Holding the nominal weight fixed at $\lambda = 0.05$, detached-target \PolarReg{} collapsed to effective rank $4.4/64$ (far \emph{below} unregularized training at $12.8/64$), whereas \SIGReg{} achieved near-full rank $60.2/64$ yet scored \emph{worse} on frozen linear probes than unregularized training. A step-0 gradient audit revealed the first clue: at identical nominal $\lambda = 0.05$, \SIGReg{} exerted a \textbf{$349\times$ larger} embedding gradient norm than \PolarReg{} ($2.229$ vs.\ $0.00639$). Yet equalizing the initial gradient ratio did not eliminate the puzzle---at weak calibrated gradient ratio $\gamma_0 = 0.05$, \emph{both} \PolarReg{} and \SIGReg{} still collapsed below \NoReg{}.
+When evaluating \SIGReg{} and \PolarReg{} inside a \emph{probabilistic} temporal JEPA with learned conditional transition covariances---a 9.74M-parameter financial world model (\NAVL{}) jointly trained on 2D implied-volatility surfaces and order-book microstructure---we observed an unexpected discrepancy. At the same nominal weight $\lambda = 0.05$, detached-target \PolarReg{} collapsed to effective rank $4.4/64$ (far below unregularized training at $12.8/64$), whereas \SIGReg{} reached $60.2/64$ rank yet scored markedly worse than unregularized training on frozen linear probes ($+0.105$ vs.\ $+0.234$ Spread $R^2$). A step-0 gradient audit revealed part of the discrepancy: at identical nominal $\lambda = 0.05$, \SIGReg{} exerted a $349\times$ larger embedding-space gradient norm than unit-step \PolarReg{} ($2.229$ vs.\ $0.00639$). Yet matching the initial gradient ratio did not eliminate the anomaly: at a weak calibrated gradient ratio $\gamma_0 = 0.05$, \emph{both} \PolarReg{} and \SIGReg{} still collapsed below unregularized training.
 
-This paper resolves that paradox completely through analytical derivations, $1{,}265$ controlled synthetic experiments, and a strictly separated exploratory-then-confirmatory real-market study across cryptocurrency options (\texttt{BTC+ETH}) and U.S.\ equity microstructure (\texttt{SPY+QQQ}). Figure~\ref{fig:three_regime} summarizes the resulting \textbf{scale-calibrated three-regime law} on the locked confirmatory test split ($4{,}096$ untouched future windows).
+To understand these behaviors systematically, we combine analytical derivations faithful to the actual discrete implementations, $1{,}265$ controlled CPU synthetic experiments, a 49-model cryptocurrency derivatives benchmark (\texttt{BTC+ETH}, $4{,}096$ test windows), and a separate 9-model U.S.\ equities liquidity replication (\texttt{SPY+QQQ}). Figure~\ref{fig:three_regime} summarizes the resulting empirical regime structure on the held-out crypto test split.
 
 \begin{figure}[t]
   \centering
   \includegraphics[width=\textwidth]{figures/fig1_three_regime_phase.pdf}
-  \caption{\textbf{The three-regime law of regularized probabilistic JEPA on the locked confirmatory crypto test split ($4{,}096$ windows, 3 seeds $\{13,29,47\}$).}
-  \textbf{(a)} Effective representation rank $\reff(Z_t)$ versus frozen-$z_t$ linear probe Spread $R^2$ (no HAR skip). Filled markers show 3-seed means; open circles show individual seeds. Weak regularization ($\gamma = 0.05$) triggers \emph{sub-critical collapse} below \NoReg{}; over-regularized \SIGReg{} ($\lambda = 0.05, \gamma = 16$) enters the \emph{isotropic noise-washing trap} (rank $60.2$, probe $+0.105$); front-loaded \textsc{High}$\to$\textsc{Low} \PolarReg{} 3/2 and \texttt{polar\_naive} occupy the \emph{non-isotropic sweet spot}. Asterisk ($^*$): \SIGReg{} $\gamma = 0.30$ includes Seed-47 runaway explosion ($\|z\| = 1{,}011$, probe $+0.064$).
-  \textbf{(b)} End-to-end Spread $R^2$ (light bars, with causal HAR skip) versus frozen-$z_t$ linear probe (dark bars, no skip). Skip connections hide severe latent degradation of $-0.12$ to $-0.14$ $R^2$ points in both collapsed and noise-washed models.}
+  \caption{\textbf{Observed regularization regimes on the crypto test split ($4{,}096$ windows, 3 seeds $\{13,29,47\}$).}
+  \textbf{(a)}~Effective representation rank $\reff(Z_t)$ versus frozen-$z_t$ Ridge probe Spread $R^2$ (no HAR skip). Filled markers show 3-seed means; open circles show individual seeds. Weak regularization ($\gamma_0 = 0.05$) triggers \emph{sub-critical collapse} below \NoReg{}; uncalibrated \SIGReg{} ($\lambda = 0.05, \gamma_0 \approx 16$) achieves high rank ($60.2$) with reduced linear probe accessibility ($+0.105$); front-loaded \textsc{High}$\to$\textsc{Low} \PolarReg{} 3/2 and \texttt{polar\_naive} occupy the high-rank, high-probe regime. Asterisk ($^*$): \SIGReg{} $\gamma_0 = 0.30$ includes Seed-47 mean-shift runaway ($\|z\| = 1{,}011$, probe $+0.064$).
+  \textbf{(b)}~Full liquidity head (light bars, with causal HAR skip) versus frozen-$z_t$ Ridge probe (dark bars, no skip), showing a $-0.12$ to $-0.14$ $R^2$ divergence for collapsed and over-regularized models.}
   \label{fig:three_regime}
 \end{figure}
 
-\paragraph{Contributions.}
+\subsection*{Contributions}
 \begin{enumerate}
-  \item \textbf{Three geometric propositions for probabilistic JEPA regularization (Section~\ref{sec:theory}):} We prove (i)~exact subspace invariance of \PolarReg{}'s tangent-projected Gauss--Newton updates (explaining why late regularization cannot reopen collapsed dimensions), (ii)~unbounded linear radial restoring force for \PolarReg{} versus super-exponentially vanishing tail gradients $O(|s| e^{-s^2/4})$ for Epps--Pulley \SIGReg{} (explaining runaway mean explosion), and (iii)~linear batch-size scaling of \SIGReg{} in LeJEPA Algorithm~1 (explaining regime shifts across batch sizes).
-  \item \textbf{Controlled mechanistic isolation across $1{,}265$ CPU synthetic runs (Section~\ref{sec:synthetic}):} Across 10 independent multi-timescale AR(1) series, we isolate the exact interaction between regularization scale $\gamma$, temporal covariance adaptation (identity vs.\ fixed temporal OU vs.\ learned state-dependent OU-GMM across 1 and 4 experts), regularization ordering at equal nominal exposure, and last-layer-only initial norm scaling.
-  \item \textbf{Locked confirmatory replication on a 9.74M-parameter real-market world model (Section~\ref{sec:results}):} Separating exploratory validation (\texttt{--validation-only}, \texttt{--eval-split val}) from locked confirmatory testing (\texttt{--strict-paper}, \texttt{--eval-split test}, 49 SHA-256-verified models) on 36 \texttt{BTC+ETH} shards plus a cross-market 3-seed \texttt{SPY+QQQ} benchmark ($B=256$), we confirm $3/3$-seed zero-overlap equal-exposure path dependence ($+30.2$ rank, $2.02\times$ probe Spread $R^2$), $3/3$-seed zero-overlap fixed-OU covariance rescue ($7.3\times$ rank, $2.35\times$ probe Spread $R^2$), the \SIGReg{} Seed-47 runaway explosion ($\|z\| = 1{,}011$), and the batch-size scaling shift across markets.
-  \item \textbf{Rigorous arbitrage-free financial benchmark with transparent limits (Section~\ref{sec:financial}):} Pairing front-loaded \PolarReg{} with a Wavelet--Fourier Neural Operator, Log-Signature Selective SSM, and Hard Extended SSVI readout achieves exact $0.00\%$ calendar and butterfly arbitrage and $9.98\%$ IV RMSE on confirmatory test---beating HAR-RV, PCA-VAR, LightGBM, unconstrained MLP-JEPA, and arbitrage-free Calibrated SSVI-AR(1) ($\pH = 0.0048$, $10{,}000$-replicate C++20 moving-block bootstrap) while outperforming identical supervised backbones by $+10.3$ pp in RV $R^2$. We report transparently where 1D tabular LightGBM and classical single-step hedging remain superior.
+  \item \textbf{Empirical characterization of non-monotonic regularization regimes (Sections~\ref{sec:synthetic} and~\ref{sec:results}):} We show across synthetic AR(1) systems and real financial markets that weak anti-collapse regularization can worsen collapse below \NoReg{}, that high effective rank ($60.2/64$) can coexist with poor frozen-probe linear accessibility, and that step-0 gradient-ratio calibration $\gamma_0$ exposes orders-of-magnitude nominal scale mismatches while still depending on regularizer geometry and trajectory dynamics.
+  \item \textbf{Finite-time path dependence under matched nominal and LR-weighted exposure (Sections~\ref{sec:synthetic} and~\ref{sec:order}):} Swapping only the first 600 steps between front-loaded (\textsc{High}$\to$\textsc{Low}) and back-loaded (\textsc{Low}$\to$\textsc{High}) \PolarReg{}---holding initial weights, optimizer/EMA initialization, batch streams, $\sum_t \lambda_t$, and $\sum_t \eta_t \lambda_t$ identical with constant LR and disabled EMA warmup over $[0, 600)$---produces persistent separation after $3{,}150$ common trailing updates across all 3 seeds ($48.3$ vs.\ $18.1$ rank; $+0.281$ vs.\ $+0.139$ frozen Spread $R^2$).
+  \item \textbf{Isolation of learned-covariance sensitivity (Sections~\ref{sec:synthetic} and~\ref{sec:cov}):} Replacing the learned state-dependent Coupled-OU covariance with a frozen step-0 router-weighted temporal covariance (\texttt{ou\_fixed\_cov}) reverses weak-\PolarReg{} collapse in synthetic controls ($5/5$ series, with both 4 experts and 1 expert) and raises rank $7.2\times$ ($3.0 \to 21.8$) and frozen Spread $R^2$ $2.35\times$ ($+0.111 \to +0.261$) on the 9.74M-parameter crypto model.
+  \item \textbf{Implementation-faithful geometric and quadrature analysis (Section~\ref{sec:theory}):} We establish (i)~exact embedding-space subspace invariance of \PolarReg{} and \texttt{polar\_naive} with explicit regularity assumptions and parameter-space Jacobian caveats (Proposition~\ref{prop:subspace}); (ii)~the exact radial derivative of detached-target \PolarReg{} retaining the angular cosine factor $c_i$ and negative-extrapolation regime ($\eta_r = 3$), yielding a linear restoring lower bound (Proposition~\ref{prop:polar_radial}); (iii)~a four-regime characterization of Epps--Pulley \SIGReg{} distinguishing continuous, truncated, discrete 17-knot periodic/bounded quadrature, and exact $d$-dimensional Bessel spherical averages (Theorem~\ref{thm:sigreg}); and (iv)~exact batch-size scaling of \SIGReg{} under non-null versus null distributions (Proposition~\ref{prop:batch}).
+  \item \textbf{Real-world arbitrage-free financial benchmark with transparent trade-offs (Section~\ref{sec:financial}):} Across 49 crypto models (44 neural checkpoints + 5 classical/tabular baselines) and 9 separate U.S.\ equities models, stabilized \NAVL{} achieves $0.00\%$ observed grid arbitrage violations and $9.98\%$ IV RMSE, substantially improving over classical baselines and arbitrage-free SSVI-AR(1) ($14.47\%$) while improving liquidity $R^2$ over identical supervised backbones ($+10.3$ pp RV $R^2$). We report transparently where unconstrained Transformers ($9.57\%$ IV RMSE, $5.45\%/17.69\%$ violations), 1D LightGBM ($+0.342$ RV $R^2$), and classical single-step hedging remain ahead.
 \end{enumerate}
 
 % ==============================================================================
 \section{Related Work}
 \label{sec:related}
 
-\paragraph{Collapse prevention and geometry in JEPAs.}
-Early self-supervised latent-prediction methods prevented collapse through stop-gradient asymmetry and exponential-moving-average (EMA) target networks \citep{grill2020byol,assran2023ijepa,bardes2024vjepa}, or explicit variance--covariance penalties such as VICReg \citep{bardes2022vicreg}. LeJEPA \citep{balestriero2025lejepa} replaced heuristic covariance terms with \SIGReg{}, a sliced Epps--Pulley characteristic-function test \citep{epps1983test} toward $\mathcal{N}(0, I_d)$. Rectified LpJEPA \citep{kuang2026rectified} and LpWM \citep{kuang2026lpwm} instead enforced sparse nonnegative marginals, while \citet{iancu2026sparsejepa} found that intrinsic support sparsity degraded linear accessibility on intraday equity dynamics. Most directly relevant to our work, \citet{das2026polarreg} proved that \SIGReg{}'s isotropic target forces radial norm and unit direction to be independent, conflicting with predictive alignment, and proposed \PolarReg{} with detached radial ($\chi_d$) and angular ($\mathbb{S}^{d-1}$) targets and recommended step sizes $(3, 2)$. Our work complements \citet{das2026polarreg} by showing that when \PolarReg{} or \SIGReg{} is coupled to a \emph{learned probabilistic transition covariance}, optimization dynamics exhibit sub-critical backfiring, finite-time order hysteresis, and tail-gradient instabilities that nominal-$\lambda$ vision evaluations do not expose.
+\paragraph{Collapse prevention, geometry, and training path dependence.}
+Self-supervised joint-embedding methods mitigate representation collapse via architectural asymmetry and exponential moving average (EMA) targets \citep{grill2020byol,assran2023ijepa,bardes2024vjepa}, explicit variance--covariance penalties such as VICReg \citep{bardes2022vicreg}, or distribution-matching penalties. \citet{jing2022dimensional} analyzed dimensional collapse in contrastive and non-contrastive SSL, showing how optimization dynamics and projection layers restrict effective representation dimensionality. LeJEPA \citep{balestriero2025lejepa} introduced \SIGReg{}, a sliced Epps--Pulley characteristic-function test \citep{epps1983test} toward $\mathcal{N}(0, I_d)$. Rectified LpJEPA \citep{kuang2026rectified} and LpWM \citep{kuang2026lpwm} instead enforce sparse nonnegative marginals, while \citet{iancu2026sparsejepa} reported that intrinsic support sparsity reduced linear accessibility on intraday equity series. Most directly related to our study, \citet{das2026polarreg} proved that \SIGReg{}'s isotropic target conflicts with predictive alignment by forcing independence between norm and direction, proposing \PolarReg{} with detached radial ($\chi_d$) and angular ($\mathbb{S}^{d-1}$) targets and recommended step sizes $(\eta_r, \eta_a) = (3, 2)$. Separately, \citet{achille2019critical} documented critical early learning periods in deep networks where transient early-training perturbations produce lasting structural deficits. Our work connects these strands in probabilistic temporal JEPAs, showing that coupling distribution regularizers to a learned state-dependent transition covariance produces sub-critical backfiring, persistent finite-time path dependence under equal nominal exposure, and quadrature-specific tail instabilities.
 
-\paragraph{Time-series and financial world models.}
-TS-JEPA \citep{ennadir2025tsjepa} extended latent prediction to temporal sequences, and \citet{feng2026jepa_ts} demonstrated across nine architectures that temporal JEPA gains hinge on domain-aligned inductive biases rather than generic dense self-attention. In finance, \citet{wang2026finjepa} explored daily equity JEPAs and \texttt{Market-1T} \citep{merchant2026market1t} studied scaling across one trillion 1\,Hz equity ticks, motivating right-sized ${\sim}5\text{M}$--$12\text{M}$-parameter encoders. Our architecture couples 2D options surfaces via Wavelet--Fourier operators \citep{li2021fno,tripura2023wno,mallat2012scattering} and order-book microstructure via Log-Signature Selective State Space Models \citep{chevyrev2016primer,gu2022s4d,gu2024mamba}.
+\paragraph{Probabilistic latent dynamics, time-series JEPAs, and financial world models.}
+Probabilistic latent state-space models such as PlaNet's Recurrent State-Space Model \citep{hafner2019planet} learn stochastic latent transitions with state-dependent uncertainty for multi-step forecasting and control. Recent temporal JEPA studies include TS-JEPA \citep{ennadir2025tsjepa} and \citet{feng2026jepa_ts}, who showed across nine backbones that temporal JEPA performance depends strongly on domain-aligned inductive biases. In finance, \citet{wang2026finjepa} explored daily equity JEPAs with \SIGReg{}, while \texttt{Market-1T} \citep{merchant2026market1t} benchmarked 18 encoder training strategies across one trillion 1\,Hz equity observations. Our architecture couples 2D options surfaces via Wavelet--Fourier operators \citep{li2021fno,tripura2023wno,mallat2012scattering} with order-book microstructure via Log-Signature Selective State Space Models \citep{chevyrev2016primer,gu2022s4d,gu2024mamba}, evaluated against econometric PCA factor VAR \citep{cont2002dynamics}, Corsi HAR \citep{corsi2009har}, and gradient-boosted trees \citep{ke2017lightgbm}.
 
 \paragraph{No-arbitrage volatility surfaces, rough memory, and adapted transport.}
-A smooth total-variance surface $w(k, \tau) = \tau \sigma_{\IV}^2(k,\tau)$ is free of static arbitrage if and only if it is non-decreasing in maturity $\tau$ and satisfies Durrleman's butterfly convexity condition \citep{dupire1994pricing,gatheral2014ssvi}. \citet{hendriks2019extended} and \citet{corbetta2019robust} extended SSVI to per-tenor box-cone constraints (\texttt{eSSVI}). Empirical volatility exhibits rough memory \citep{gatheral2018rough,bayer2016pricing}, approximated via finite Markovian Laplace lifts of exponential decay poles \citep{abijaber2019multifactor}. Simultaneously, dealer gamma hedging couples options inventory to underlying order-book liquidity \citep{baltussen2021hedging,kyle2016microstructure,corsi2009har,scheffer2009early}. For multi-horizon stochastic processes, ordinary Wasserstein distance leaks future information, whereas bicausal adapted Wasserstein distance $\AW$ preserves dynamic control continuity \citep{backhoff2017causal,backhoff2020adapted,eckstein2024computational,gunasingam2025gaussian_aw2}. Here we score our multi-regime latent predictor via exact closed-form Coupled-OU Gaussian mixture negative log-likelihood, and expose its interaction with geometric anti-collapse penalties.
+A smooth total-variance surface $w(k, \tau) = \tau \sigma_{\IV}^2(k,\tau)$ avoids static arbitrage if and only if $\partial_\tau w \ge 0$ (calendar monotonicity) and Durrleman's butterfly convexity condition holds \citep{dupire1994pricing,gatheral2014ssvi}. \citet{hendriks2019extended} and \citet{corbetta2019robust} extended SSVI to per-tenor box-cone constraints (\texttt{eSSVI}). Empirical volatility exhibits rough memory \citep{gatheral2018rough,bayer2016pricing}, which admits finite Markovian Laplace lifts \citep{abijaber2019multifactor}, while dealer gamma hedging links option inventory to underlying liquidity \citep{baltussen2021hedging,kyle2016microstructure,scheffer2009early}. For multi-horizon stochastic processes, bicausal adapted Wasserstein distance $\AW$ preserves filtration-consistent dynamic control \citep{backhoff2017causal,backhoff2020adapted,eckstein2024computational,gunasingam2025gaussian_aw2}; our transition predictor implements a closed-form Coupled-OU Gaussian mixture negative log-likelihood and exposes how its learned covariance interacts with geometric anti-collapse regularization.
 
 % ==============================================================================
 \section{Probabilistic JEPA Formulation and Geometric Analysis}
 \label{sec:theory}
 
-Consider a batch of $B$ context embeddings $Z = [z_1, \dots, z_B]^\top \in \R^{B \times d}$ ($d = 64$) produced by an online encoder $f_\theta$, and multi-horizon stop-gradient target embeddings $Z^+ = \{z^+_{i, h}\}_{h \in \mathcal{H}}$ produced by an EMA target encoder $f_{\bar\theta}$ at positive horizons $\mathcal{H} = \{h_1 < \dots < h_H\}$. We optimize
+Let $Z = [z_1, \dots, z_B]^\top \in \R^{B \times d}$ ($d = 64$) denote a minibatch of online encoder context states $z_i = f_\theta(x_i)$, and let $Y_i = [z^+_{i,h_1}, \dots, z^+_{i,h_H}]^\top \in \R^{H \times d}$ denote stop-gradient future target states produced by an EMA target encoder $f_{\bar\theta}$ at positive horizons $\mathcal{H} = \{h_1 < \dots < h_H\}$. Training minimizes the joint objective
 \begin{equation}
-  \mathcal{L}(\theta) = \mathcal{L}_{\mathrm{trans}}(\theta) + \lambda \, \mathcal{L}_{\mathrm{reg}}(Z) + \mathcal{L}_{\mathrm{aux}}(\theta),
+  \mathcal{L}(\theta) = \mathcal{L}_{\mathrm{trans}}(\theta) + \lambda_t \, \mathcal{L}_{\mathrm{reg}}(Z) + \mathcal{L}_{\mathrm{aux}}(\theta),
   \label{eq:total_loss}
 \end{equation}
-where $\mathcal{L}_{\mathrm{aux}}$ contains optional domain heads (zero in our synthetic study; surface and liquidity heads in \NAVL{}).
+where $\mathcal{L}_{\mathrm{aux}}$ contains auxiliary domain readouts (zero in the synthetic study, and jointly optimized surface, liquidity, and routing balance terms in \NAVL{}; Section~\ref{sec:setup}).
 
-\subsection{Learned Coupled-OU Mixture Likelihood vs.\ Frozen Covariance Controls}
-Each of $E$ regime experts outputs state-dependent decay poles $\alpha_{e,m} > 0$, simplex weights $w_{e,m}$, conditional means $\mu_{i,e,h} \in \R^d$, and router gates $\pi_{i,e}$ (with Switch-style load balancing \citealp{fedus2022switch}). Its completely monotone correlation kernel $G_{i,e}(h) = \sum_{m=1}^M w_{i,e,m} e^{-\alpha_{i,e,m} h}$ defines an exact symmetric positive-definite (SPD) $H \times H$ conditional temporal covariance:
+\subsection{Learned Coupled-OU Mixture Likelihood vs.\ Fixed Covariance Controls}
+Each of $E$ regime experts outputs state-dependent decay poles $\alpha_{i,e,m} > 0$, simplex spectral weights $w_{i,e,m} \ge 0$, conditional means $\mu_{i,e,h} \in \R^d$, and top-$k$ router gates $\pi_{i,e}$ (with Switch-style load balancing \citealp{fedus2022switch}). Its completely monotone correlation kernel $G_{i,e}(h) = \sum_{m=1}^M w_{i,e,m} e^{-\alpha_{i,e,m} h}$ induces an $H \times H$ symmetric positive-definite (SPD) conditional temporal covariance with entry $(a, b) \in \{1, \dots, H\}^2$:
 \begin{equation}
-  \Sigma_{i,e}[a, b] = G_{i,e}(|h_a - h_b|) - G_{i,e}(h_a)\, G_{i,e}(h_b) + \epsilon_{\mathrm{jit}} I_H,
-  \qquad \epsilon_{\mathrm{jit}} = 10^{-4}.
+  \Sigma_{i,e}[a, b] = G_{i,e}(|h_a - h_b|) - G_{i,e}(h_a)\, G_{i,e}(h_b) + \epsilon_{\mathrm{jit}} \delta_{ab},
+  \qquad \epsilon_{\mathrm{jit}} = 10^{-4},
   \label{eq:ou_cov}
 \end{equation}
-With Cholesky factor $L_{i,e} L_{i,e}^\top = \Sigma_{i,e}$, the Coupled-OU Gaussian mixture NLL over horizon trajectories $Y_i \in \R^{H \times d}$ is
+where $\delta_{ab}$ is the Kronecker delta. Writing $L_{i,e} L_{i,e}^\top = \Sigma_{i,e}$ for its lower Cholesky factor, the Coupled-OU Gaussian mixture negative log-likelihood (NLL) is
 \begin{equation}
   \mathcal{L}_{\mathrm{OU}}(Y_i) = -\frac{1}{H d} \log \sum_{e=1}^E \pi_{i,e} \exp\!\left(
     -\frac{1}{2} \left\| L_{i,e}^{-1} (Y_i - \mu_{i,e}) \right\|_F^2
     - d \sum_{a=1}^H \log (L_{i,e})_{aa}
     - \frac{H d}{2}\log(2\pi)
-  \right).
+  \right),
   \label{eq:ou_nll}
 \end{equation}
-To isolate the role of covariance adaptation without altering conditional mean architecture, we introduce the \textbf{fixed temporal covariance control} (\texttt{ou\_fixed\_cov}): before step~0, we compute the router-weighted average $\bar\Sigma = \E_{i}[\sum_e \pi_{i,e}\Sigma_{i,e}]$ across 8 independent training batches inside an isolated RNG fork and freeze $\Sigma_{i,e} \equiv \bar\Sigma$ throughout training. We also compare against identity covariance ($\Sigma_{i,e} \equiv I_H$) and plain MSE ($\mathcal{L}_{\mathrm{MSE}} = \frac{1}{B H d}\sum \|Y_i - \hat{\mu}_i\|_F^2$).
+averaged over the batch ($\mathcal{L}_{\mathrm{trans}} = \frac{1}{B}\sum_{i=1}^B \mathcal{L}_{\mathrm{OU}}(Y_i)$). Notice that $\Sigma_{i,e}$ is shared across latent coordinates (spherical in $\R^d$, correlated across horizons $H$) and depends on $z_i$ through the pole-modulation network $\alpha_{i,e,m}(z_i), w_{i,e,m}(z_i)$.
 
-\subsection{Geometric Regularizers and Calibration Diagnostics}
-We evaluate three distribution-matching regularizers on $Z \in \R^{B \times d}$:
+To test the role of learned temporal covariance without altering the conditional mean predictor, we define the \textbf{fixed temporal covariance control} (\texttt{ou\_fixed\_cov}): prior to step~0, inside an isolated RNG fork over 8 training batches, we compute the router-weighted average $\bar\Sigma = \E_i[\sum_e \pi_{i,e}\Sigma_{i,e}]$ and freeze $\Sigma_{i,e} \equiv \bar\Sigma$ for all steps. We also compare against identity covariance ($\Sigma_{i,e} \equiv I_H$) and plain MSE ($\mathcal{L}_{\mathrm{MSE}} = \frac{1}{B H d}\sum_i \|Y_i - \hat{\mu}_i\|_F^2$).
+
+\subsection{Geometric Regularizers and Diagnostics}
+We study three anti-collapse regularizers acting directly on $Z \in \R^{B \times d}$:
 \begin{enumerate}
-  \item \textbf{Detached-target \PolarReg{} (\citealp{das2026polarreg}, Eq.~10):} Writing $r_i = \|z_i\|_2$ and $u_i = z_i / r_i$, let $r_i^*$ be the rank-matched $\chi_d$ quantile of $r_i$, and let $\delta_{ij} = q_{ij} - u_i^\top u_j$ be the rank-matched pairwise cosine gap against the exact uniform-$\mathbb{S}^{d-1}$ quantile $q_{ij}$ where $(1 + \langle u, v\rangle)/2 \sim \mathrm{Beta}(\frac{d-1}{2}, \frac{d-1}{2})$. Forming the tangent-projected Gauss--Newton direction
+  \item \textbf{Detached-target \PolarReg{} (\citealp{das2026polarreg}, Eq.~10):} Let $r_i = \|z_i\|_2$, $\tilde{r}_i = \max(r_i, \epsilon_{\mathrm{norm}})$ with $\epsilon_{\mathrm{norm}} = 10^{-6}$, and $u_i = z_i / \tilde{r}_i$. Let $r_i^*$ be the rank-matched $\chi_d$ quantile of $r_i$, and let $\delta_{ij} = q_{ij} - u_i^\top u_j$ ($i \neq j$, $\delta_{ii} = 0$) be the rank-matched pairwise cosine gap against exact uniform-$\mathbb{S}^{d-1}$ quantiles $q_{ij}$ where $(1 + \langle u, v\rangle)/2 \sim \mathrm{Beta}(\frac{d-1}{2}, \frac{d-1}{2})$. The tangent-projected Gauss--Newton step is
   \begin{equation}
     g_i = (I_d - u_i u_i^\top)\sum_{j \neq i} \delta_{ij} u_j,
     \qquad
-    \alpha = \frac{\sum_{i<j} c_{ij}\delta_{ij}}{\sum_{i<j} c_{ij}^2},
+    \alpha = \frac{\sum_{i<j} c_{ij}\delta_{ij}}{\max\!\left(\sum_{i<j} c_{ij}^2,\, \epsilon_{\mathrm{gn}}\right)},
     \quad
     c_{ij} = g_i^\top u_j + g_j^\top u_i,
     \label{eq:polar_gn}
   \end{equation}
-  the detached target is $z_i^* = \big((1-\eta_r) r_i + \eta_r r_i^*\big) \frac{u_i + \eta_a \alpha g_i}{\|u_i + \eta_a \alpha g_i\|_2}$, and $\mathcal{L}_{\mathrm{Polar}} = \frac{1}{Bd}\sum_{i=1}^B \|z_i - \mathrm{sg}(z_i^*)\|_2^2$. We test both unit steps $(\eta_r, \eta_a) = (1, 1)$ (\PolarReg{} 1/1) and the published $(3, 2)$ step sizes of \citet[Sec.~2.4]{das2026polarreg} (\PolarReg{} 3/2).
-  \item \textbf{Direct dimension-scaled \texttt{polar\_naive}:} Differentiates directly through sorted quantile MSE without target detachment:
-  $\mathcal{L}_{\mathrm{naive}} = \frac{1}{Bd}\sum_i (r_{(i)} - r_i^*)^2 + \frac{d}{\binom{B}{2}}\sum_{m} (\langle u,v\rangle_{(m)} - q_m)^2$.
-  \item \textbf{Epps--Pulley \SIGReg{} (\citealp{balestriero2025lejepa}, Alg.~1):} Drawing $S=256$ unit slices $v_s \in \mathbb{S}^{d-1}$ and $K=17$ quadrature knots $t_k \in [-5, 5]$ with weight $w(t) = e^{-t^2/2}$,
+  with $\epsilon_{\mathrm{gn}} = 10^{-12}$. Setting extrapolated radius $\hat{r}_i = (1-\eta_r)r_i + \eta_r r_i^*$ and retracted direction $\hat{u}_i = (u_i + \eta_a \alpha g_i) / \max(\|u_i + \eta_a \alpha g_i\|_2, \epsilon_{\mathrm{norm}})$, the detached target is $z_i^* = \hat{r}_i \hat{u}_i$ and the loss is
   \begin{equation}
-    \mathcal{L}_{\mathrm{SIG}}(Z) = \frac{B}{S} \sum_{s=1}^S \int_{-5}^{5} w(t) \left| \frac{1}{B}\sum_{i=1}^B e^{\mathrm{i} t v_s^\top z_i} - e^{-t^2/2} \right|^2 \mathrm{d}t,
+    \mathcal{L}_{\mathrm{Polar}}(Z) = \frac{1}{Bd}\sum_{i=1}^B \|z_i - \mathrm{sg}(z_i^*)\|_2^2.
+    \label{eq:polar_loss}
+  \end{equation}
+  We test both unit steps $(\eta_r, \eta_a) = (1, 1)$ (\PolarReg{} 1/1) and the recommended $(3, 2)$ step sizes of \citet[Sec.~2.4]{das2026polarreg} (\PolarReg{} 3/2).
+  \item \textbf{Direct quantile matching (\texttt{polar\_naive}):} Differentiates directly through sorted quantiles without target detachment (using smoothed norm $\sqrt{\|z_i\|_2^2 + \epsilon_{\mathrm{norm}}}$ and pairwise cosines clamped to $[-1+\epsilon_{\mathrm{norm}}, 1-\epsilon_{\mathrm{norm}}]$ with $\epsilon_{\mathrm{norm}} = 10^{-6}$):
+  $\mathcal{L}_{\mathrm{naive}}(Z) = \frac{1}{Bd}\sum_{i=1}^B (r_{(i)} - r_i^*)^2 + \frac{d}{\binom{B}{2}}\sum_{m=1}^{\binom{B}{2}} (\langle u,v\rangle_{(m)} - q_m)^2$.
+  \item \textbf{Epps--Pulley \SIGReg{} (\citealp{balestriero2025lejepa}, Alg.~1):} Drawing $S = 256$ isotropic unit slices $v_s \stackrel{\mathrm{i.i.d.}}{\sim} \mathrm{Unif}(\mathbb{S}^{d-1})$ per step and using $K = 17$ uniformly spaced knots $t_k = -5 + k\Delta t$ ($k = 0,\dots,16$, $\Delta t = 10/16 = 0.625$) on $[-5, 5]$ with Gaussian weight $w(t) = e^{-t^2/2}$ and trapezoidal weights $\{a_k\}_{k=0}^{16}$ ($a_0 = a_{16} = \Delta t / 2$, $a_k = \Delta t$ for $1 \le k \le 15$),
+  \begin{equation}
+    \mathcal{L}_{\mathrm{SIG}}^{\mathrm{quad}}(Z) = \frac{B}{S} \sum_{s=1}^S \sum_{k=0}^{K-1} a_k\, w(t_k) \left| \frac{1}{B}\sum_{i=1}^B e^{\mathrm{i} t_k v_s^\top z_i} - e^{-t_k^2/2} \right|^2.
     \label{eq:sigreg}
   \end{equation}
-  evaluated by trapezoidal quadrature.
 \end{enumerate}
 
-\paragraph{Diagnostics and step-0 gradient-ratio calibration.}
-We monitor four representation metrics on centered embeddings $\tilde{Z} = Z - \bar{z}$ with singular values $\{\sigma_k\}_{k=1}^d$:
-(i)~\textbf{effective representation rank} $\reff(Z) = \exp\!\big(-\sum_k p_k \log p_k\big)$ where $p_k = \sigma_k^2 / \sum_j \sigma_j^2$ \citep{roy2007effective}, alongside innovation rank $\reff(Z_{t+h} - Z_t)$;
-(ii)~\textbf{mean-energy fraction} $\etamu = \|\E[z]\|_2^2 / \E[\|z\|_2^2] \in [0, 1]$;
-(iii)~\textbf{minimum OU covariance eigenvalue} $\lambda_{\min}(\Sigma_{\mathrm{OU}})$; and
-(iv)~\textbf{step-0 gradient ratio}
+\paragraph{Representation diagnostics and step-0 gradient-ratio calibration.}
+Given centered embeddings $\tilde{Z} = Z - \bar{z}$ with singular values $\sigma_1 \ge \dots \ge \sigma_d \ge 0$, we follow \citet{roy2007effective} (matching our implementation exactly) and compute the Shannon \textbf{effective representation rank}
+\begin{equation}
+  \reff(Z) = \exp\!\left(-\sum_{k=1}^d p_k \log p_k\right),
+  \qquad p_k = \frac{\sigma_k}{\sum_{j=1}^d \sigma_j},
+  \label{eq:eff_rank}
+\end{equation}
+alongside innovation rank $\reff(Z_{t+h} - Z_t)$, \textbf{mean-energy fraction} $\etamu = \|\E[z]\|_2^2 / \E[\|z\|_2^2] \in [0, 1]$, minimum OU covariance eigenvalue $\lambda_{\min}(\Sigma_{\mathrm{OU}})$, and the \textbf{step-0 gradient ratio}
 \begin{equation}
   \gamma_0(\lambda) = \frac{\lambda\,\|\nabla_Z \mathcal{L}_{\mathrm{reg}}\|_F}{\|\nabla_Z \mathcal{L}_{\mathrm{trans}}\|_F},
   \label{eq:gratio}
 \end{equation}
-calibrated across 8 isolated training batches at initialization so every comparison can be matched either at nominal $\lambda$ or at equal initial gradient pressure $\gamma_0$.
+estimated across 8 isolated training batches at initialization. Throughout the paper, we carefully distinguish initialization-calibrated coefficients ($\gamma_0$-calibrated schedules, which set static piecewise weights $\lambda_t$ from step-0 norms) from realized mid-training gradient ratios $\gamma_t$ (which we explicitly probe at 17 logged training steps on crypto runs).
 
-\subsection{Three Geometric Propositions}
+\subsection{Geometric and Quadrature Properties}
+We now establish three propositions and one theorem characterizing the exact embedding-space gradients of \PolarReg{} and \SIGReg{} as implemented. Every identity below was independently verified numerically against PyTorch autograd on our actual \texttt{PolarRegLoss} and \texttt{SIGRegLoss} modules (Appendix~\ref{app:repro}).
 
-\begin{proposition}[Subspace invariance of \PolarReg{} updates]
+\begin{proposition}[Embedding-space subspace invariance of \PolarReg{} and \texttt{polar\_naive}]
 \label{prop:subspace}
-Suppose all batch embeddings lie in a proper linear subspace $V \subsetneq \R^d$ ($z_i \in V$ for all $i=1,\dots,B$). Then the tangent Gauss--Newton update $g_i$ in \eqref{eq:polar_gn}, the retracted target $z_i^*$, and the embedding-space gradient $\nabla_{z_i}\mathcal{L}_{\mathrm{Polar}} = \frac{2}{Bd}(z_i - z_i^*)$ all lie strictly in $V$:
-\[
-  P_{V^\perp}\,\nabla_{z_i}\mathcal{L}_{\mathrm{Polar}}(Z) = 0 \qquad \forall\, i \in \{1,\dots,B\}.
-\]
-The same identity holds for \texttt{polar\_naive}.
-\end{proposition}
-\begin{proof}
-Because $u_i = z_i / \|z_i\|_2 \in V$, every linear combination $\sum_{j \neq i} \delta_{ij} u_j \in V$, and subtracting $(u_i^\top \sum_{j \neq i}\delta_{ij} u_j) u_i \in V$ keeps $g_i \in V$. Hence $u_i + \eta_a \alpha g_i \in V$, its normalization lies in $V$, and $z_i^* \in V$. Therefore $z_i - z_i^* \in V$ and $P_{V^\perp}(z_i - z_i^*) = 0$. For \texttt{polar\_naive}, every partial derivative with respect to $z_i$ is a linear combination of $u_i$ and $\{u_j\}_{j \neq i}$, hence also lies in $V$.
-\end{proof}
-
-Proposition~\ref{prop:subspace} does not imply that an exact zero-rank subspace is reached in finite precision, but it explains why \emph{late} regularization struggles to recover collapsed directions: near a low-dimensional cone $V$, orthogonal components of $\nabla_Z \mathcal{L}_{\mathrm{Polar}}$ scale linearly with the already-vanishing orthogonal residual $P_{V^\perp} Z$, while radial expansion ($r_i \to r_i^*$) preferentially amplifies the surviving dominant cone.
-
-\begin{proposition}[Unbounded linear radial restoring force vs.\ vanishing Epps--Pulley tail gradient]
-\label{prop:tail}
-Suppose embeddings shift toward a mean $\mu \in \R^d$ with $\|\mu\|_2 \gg \sqrt{d}$ and bounded centered spread ($\|z_i - \mu\|_2 = O(1)$).
+Let $V \subsetneq \R^d$ be a proper linear subspace and suppose $z_i \in V$ with $\|z_i\|_2 > \epsilon_{\mathrm{norm}} = 10^{-6}$ for all $i \in \{1, \dots, B\}$.
 \begin{enumerate}
-  \item Under \PolarReg{}, the radial gradient magnitude $\left|\partial \mathcal{L}_{\mathrm{Polar}} / \partial r_i\right| = \frac{2\eta_r}{Bd}\,|r_i - r_i^*|$ grows \emph{linearly without bound} as $\|\mu\|_2 \to \infty$, maintaining a monotonic restoring pull toward the $\chi_d$ shell ($r_i^* \approx \sqrt{d}$).
-  \item Under \SIGReg{} \eqref{eq:sigreg}, for a unit slice $v \in \mathbb{S}^{d-1}$ with projection $s = v^\top \mu$, the continuous Epps--Pulley cross-term against the target Gaussian characteristic function satisfies
-  \begin{equation}
-    \frac{\partial}{\partial s}\!\left(-2\int_{-\infty}^{\infty} e^{-t^2} \cos(t s)\,\mathrm{d}t\right)
-    = \sqrt{\pi}\,s\,e^{-s^2 / 4} \;\xrightarrow{|s|\to\infty}\; 0
-    \label{eq:ep_tail}
-  \end{equation}
-  super-exponentially fast, while the self-interaction term $\int w(t)|\frac{1}{B}\sum_i e^{\mathrm{i}t v^\top z_i}|^2\mathrm{d}t$ is strictly translation-invariant ($\nabla_\mu = 0$). Hence \SIGReg{} exerts vanishing restoring force against large mean-shift excursions.
+  \item For detached-target \PolarReg{} \eqref{eq:polar_gn}--\eqref{eq:polar_loss}, the retracted target $z_i^*$ is well-defined without norm clamping ($\|u_i + \eta_a \alpha g_i\|_2 \ge 1$) for any tie-breaking order and any denominator value (including degenerate $\sum_{i<j} c_{ij}^2 = 0$, which sets $\alpha = 0$), and satisfies $z_i^* \in V$ and
+  \[
+    P_{V^\perp}\,\nabla_{z_i}\mathcal{L}_{\mathrm{Polar}}(Z) = 0 \qquad \forall\, i \in \{1,\dots,B\}.
+  \]
+  \item For \texttt{polar\_naive}, away from sorting ties (or for any tie-breaking subgradient), $P_{V^\perp}\nabla_{z_i}\mathcal{L}_{\mathrm{naive}}(Z) = 0$ for all~$i$.
+  \item \emph{(Conditional local scaling)} At any non-degenerate configuration $Z_\parallel \in V^{B}$ with strictly distinct norms, strictly distinct pairwise cosines, and $\sum_{i<j} c_{ij}^2 > \epsilon_{\mathrm{gn}}$, the map $Z \mapsto P_{V^\perp}\nabla_Z\mathcal{L}_{\mathrm{Polar}}(Z)$ is locally Lipschitz; hence for small orthogonal perturbations $Z(\epsilon) = Z_\parallel + \epsilon Z_\perp$, the orthogonal gradient norm scales as $\|P_{V^\perp}\nabla_Z\mathcal{L}_{\mathrm{Polar}}(Z(\epsilon))\|_F = O(\epsilon)$ as $\epsilon \to 0$.
 \end{enumerate}
 \end{proposition}
 \begin{proof}
-Part~1 follows directly from differentiating $\frac{1}{Bd}\sum_i \|z_i - \mathrm{sg}(z_i^*)\|_2^2$ radially at fixed unit direction $u_i$, giving $\frac{2}{Bd}(r_i - ((1-\eta_r)r_i + \eta_r r_i^*)) = \frac{2\eta_r}{Bd}(r_i - r_i^*)$. For Part~2, expanding $|{\hat\phi}(t) - e^{-t^2/2}|^2 = |\hat\phi(t)|^2 - 2 e^{-t^2/2}\mathrm{Re}\,\hat\phi(t) + e^{-t^2}$, notice $|\hat\phi(t)|^2 = B^{-2}\sum_{i,j} \cos(t v^\top(z_i - z_j))$ depends only on pairwise differences and has zero derivative with respect to a global shift $\mu$. For a shifted cluster $v^\top z_i = s + \xi_i$ ($\xi_i$ bounded), the cross-term integrand carries $-2 w(t) e^{-t^2/2}\cos(t(s+\xi_i)) = -2 e^{-t^2}\cos(t(s+\xi_i))$, whose integral is $-2\sqrt{\pi}\,e^{-(s+\xi_i)^2/4}$; differentiating with respect to $s$ yields $\sqrt{\pi}(s+\xi_i)e^{-(s+\xi_i)^2/4}$ (exact for $t_{\max}=\infty$ and $O(e^{-s^2/4} + e^{-t_{\max}^2})$ on $[-5, 5]$).
+Since $z_i \in V$ and $r_i > \epsilon_{\mathrm{norm}}$, $u_i = z_i / r_i \in V$. Every linear combination $\sum_{j \neq i}\delta_{ij} u_j \in V$, and subtracting $(u_i^\top \sum_{j \neq i}\delta_{ij}u_j)u_i \in V$ keeps $g_i \in V$. Because $g_i \perp u_i$, $\|u_i + \eta_a \alpha g_i\|_2 = \sqrt{1 + \eta_a^2 \alpha^2 \|g_i\|_2^2} \ge 1 > \epsilon_{\mathrm{norm}}$, so $\hat{u}_i = (u_i + \eta_a \alpha g_i)/\|u_i + \eta_a \alpha g_i\|_2 \in V$ is well-defined (even when $\sum c_{ij}^2 = 0$, where $\alpha = 0$ and $\hat{u}_i = u_i \in V$). Hence $z_i^* = \hat{r}_i \hat{u}_i \in V$, so $\nabla_{z_i}\mathcal{L}_{\mathrm{Polar}} = \frac{2}{Bd}(z_i - z_i^*) \in V$ and $P_{V^\perp}\nabla_{z_i}\mathcal{L}_{\mathrm{Polar}} = 0$. For \texttt{polar\_naive}, differentiating $r_i$ gives $u_i \in V$ and differentiating $u_i^\top u_j$ with respect to $z_i$ gives $\frac{1}{r_i}(u_j - (u_i^\top u_j)u_i) \in V$; every subgradient is therefore a linear combination of $\{u_j\}_{j=1}^B \subset V$. Part~3 follows immediately because the sorting permutations are locally constant on a neighborhood of $Z_\parallel$ and all arithmetic operations are $C^\infty$ there, so $P_{V^\perp}\nabla_Z \mathcal{L}_{\mathrm{Polar}}(Z_\parallel) = 0$ implies $\|P_{V^\perp}\nabla_Z \mathcal{L}_{\mathrm{Polar}}(Z(\epsilon))\|_F \le L\,\epsilon\|Z_\perp\|_F$.
 \end{proof}
 
-\begin{remark}[Batch-size scaling of Epps--Pulley \SIGReg{}]
-\label{rem:batch}
-In LeJEPA Algorithm~1 \eqref{eq:sigreg}, multiplying the characteristic-function integral by $B$ yields the classical asymptotic $\chi^2$ test statistic scale, whereas \eqref{eq:ou_nll} and \PolarReg{} are batch-averaged ($1/B$). Consequently, holding nominal $\lambda$ fixed while changing batch size from $B_1$ to $B_2$ rescales \SIGReg{}'s effective gradient ratio $\gamma_0$ by approximately $B_2 / B_1$. Moving from crypto ($B=1024$) to U.S.\ equities ($B=256$) reduces \SIGReg{} pressure by $4\times$ without touching $\lambda$.
-\end{remark}
+\paragraph{Parameter-space caveat.}
+Proposition~\ref{prop:subspace} governs the \emph{embedding-space} regularizer gradient $\nabla_Z \mathcal{L}_{\mathrm{reg}}$ only; it does \emph{not} imply invariance of full neural-network training dynamics. A parameter step $\Delta\theta$ induces first-order embedding change $\Delta Z \approx -\eta J_\theta J_\theta^\top \nabla_Z \mathcal{L}$, where the neural tangent kernel operator $J_\theta J_\theta^\top$ does not in general preserve $V$ (e.g., on a 2-layer MLP whose hidden layer collapses to a 4-D subspace while its final weight matrix remains full-rank, a single gradient step produces nonzero $\|P_{V^\perp}Z_1\| = 0.062$ from $\|P_{V^\perp}Z_0\| < 10^{-5}$). Moreover, transition losses, auxiliary losses, AdamW state, and fresh minibatches inject orthogonal components. Proposition~\ref{prop:subspace} therefore does not claim that late regularization mathematically cannot reopen collapsed dimensions; rather, it provides a clean geometric mechanism explaining why \PolarReg{}'s own restoring signal weakens proportionally to the orthogonal residual near a collapsed cone.
+
+\begin{proposition}[Exact radial derivative and linear restoring lower bound of \PolarReg{}]
+\label{prop:polar_radial}
+For detached-target \PolarReg{} \eqref{eq:polar_loss} with $r_i = \|z_i\|_2 > \epsilon_{\mathrm{norm}}$, let $c_i := \langle u_i, \hat{u}_i \rangle$. Because $g_i \perp u_i$,
+\begin{equation}
+  c_i = \frac{1}{\sqrt{1 + \eta_a^2 \alpha^2 \|g_i\|_2^2}} \in (0, 1],
+  \label{eq:ci_def}
+\end{equation}
+and the exact radial component of the embedding gradient under stop-gradient is
+\begin{equation}
+  \frac{\partial \mathcal{L}_{\mathrm{Polar}}}{\partial r_i}
+  := \langle \nabla_{z_i}\mathcal{L}_{\mathrm{Polar}},\, u_i \rangle
+  = \frac{2}{Bd}\Big[r_i - \hat{r}_i\, c_i\Big]
+  = \frac{2}{Bd}\Big[\big(1 + (\eta_r - 1) c_i\big)\, r_i - \eta_r c_i r_i^*\Big].
+  \label{eq:polar_radial_exact}
+\end{equation}
+Consequently, for every $\eta_r \ge 1$, every angular step $\eta_a \ge 0$, and every $i \in \{1, \dots, B\}$:
+\begin{enumerate}
+  \item \emph{(Universal linear restoring bounds)}
+  \begin{equation}
+    \frac{2}{Bd}\big(r_i - \eta_r r_i^*\big)
+    \;\le\; \frac{\partial \mathcal{L}_{\mathrm{Polar}}}{\partial r_i}
+    \;\le\; \frac{2\eta_r}{Bd}\, r_i.
+    \label{eq:polar_radial_bounds}
+  \end{equation}
+  \item \emph{(Negative extrapolated radius for $\eta_r > 1$)} Whenever $\eta_r > 1$ and $r_i > \frac{\eta_r}{\eta_r - 1} r_i^*$ (for $\eta_r = 3$, whenever $r_i > \frac{3}{2} r_i^*$), the extrapolated coefficient $\hat{r}_i = (1-\eta_r)r_i + \eta_r r_i^*$ is strictly negative, reflecting $z_i^* = |\hat{r}_i|(-\hat{u}_i)$ to the opposite hemisphere; because $c_i > 0$, $-\hat{r}_i c_i = |\hat{r}_i| c_i > 0$, strengthening the inward derivative strictly above $\frac{2}{Bd} r_i$.
+  \item \emph{(Large mean-shift limit)} For a shifted cluster $z_i = \tilde{z}_i + \mu$ with bounded centered spread $\|\tilde{z}_i\|_2 \le M$ and fixed $(B, d, \eta_r)$, the mean-shift restoring projection $\langle \hat{\mu}, \nabla_\mu \mathcal{L}_{\mathrm{Polar}}\rangle$ (where $\hat{\mu} = \mu/\|\mu\|_2$) grows at least linearly without bound as $\|\mu\|_2 \to \infty$:
+  $\langle \hat{\mu}, \nabla_\mu \mathcal{L}_{\mathrm{Polar}}\rangle \ge \frac{2}{d}\big(\|\mu\|_2 - \eta_r \bar{r}^* - O(\eta_r M)\big)$, where $\bar{r}^* = \frac{1}{B}\sum_i r_i^* \approx \sqrt{d}$.
+\end{enumerate}
+\end{proposition}
+\begin{proof}
+Since $z_i = r_i u_i$ and $z_i^* = \hat{r}_i \hat{u}_i$ is detached, $\nabla_{z_i}\mathcal{L}_{\mathrm{Polar}} = \frac{2}{Bd}(r_i u_i - \hat{r}_i \hat{u}_i)$. Taking the inner product with $u_i$ gives $\frac{2}{Bd}(r_i - \hat{r}_i c_i)$. Since $g_i \perp u_i$, $\|u_i + \eta_a \alpha g_i\|_2 = \sqrt{1 + \eta_a^2\alpha^2\|g_i\|_2^2} \ge 1$, yielding \eqref{eq:ci_def}. Substituting $\hat{r}_i = (1-\eta_r)r_i + \eta_r r_i^*$ gives \eqref{eq:polar_radial_exact}. When $\eta_r \ge 1$ and $c_i \in (0, 1]$, we have $1 \le 1 + (\eta_r - 1)c_i \le \eta_r$ and $0 < \eta_r c_i r_i^* \le \eta_r r_i^*$, which directly implies \eqref{eq:polar_radial_bounds}. Part~2 follows immediately from $\frac{2}{Bd}(r_i - \hat{r}_i c_i) = \frac{2}{Bd}(r_i + |\hat{r}_i|c_i) > \frac{2}{Bd} r_i$ whenever $\hat{r}_i < 0$. For Part~3, as $\|\mu\|_2 \to \infty$ with $\|\tilde{z}_i\|_2 \le M$, we have $r_i = \|\mu\|_2 + O(M)$, $\|\hat{\mu} - u_i\|_2 = O(M/\|\mu\|_2)$, and $\|\nabla_{z_i}\mathcal{L}_{\mathrm{Polar}}\|_2 \le \frac{2}{Bd}(r_i + |\hat{r}_i|) = O(\eta_r \|\mu\|_2 / (Bd))$, so $|\langle \hat{\mu} - u_i, \nabla_{z_i}\mathcal{L}_{\mathrm{Polar}}\rangle| = O(\eta_r M / (Bd))$. Summing $\langle \hat{\mu}, \nabla_{z_i}\mathcal{L}_{\mathrm{Polar}}\rangle = \langle u_i, \nabla_{z_i}\mathcal{L}_{\mathrm{Polar}}\rangle + O(\eta_r M / (Bd))$ over $i=1,\dots,B$ and applying \eqref{eq:polar_radial_bounds} yields the stated lower bound.
+\end{proof}
+
+\paragraph{Optimizer caveat.}
+Proposition~\ref{prop:polar_radial} characterizes the raw embedding-space gradient $\nabla_Z \mathcal{L}_{\mathrm{Polar}}$ before adaptive preconditioning. Under AdamW \citep{loshchilov2019adamw}, per-parameter updates are normalized by second-moment estimates $v_t^{1/2}$ (plus decoupled weight decay), so linear growth of $\nabla_Z \mathcal{L}_{\mathrm{Polar}}$ does not imply unbounded per-step parameter displacement; rather, it ensures that at large embedding radii the regularizer's relative share of the total pre-AdamW gradient dominates any uniformly bounded competing term.
+
+\begin{theorem}[Mean-shift gradient geometry of Epps--Pulley \SIGReg{}: continuous vs.\ discrete quadrature]
+\label{thm:sigreg}
+Consider a shifted batch $Z(\mu) = \tilde{Z} + \mathbf{1}\mu^\top \in \R^{B \times d}$ with centered offsets $\tilde{z}_i$ and mean shift $\mu \in \R^d$. Across all four settings below, the self-interaction term $|\frac{1}{B}\sum_i e^{\mathrm{i} t v^\top z_i}|^2 = \frac{1}{B^2}\sum_{i,j}\cos(t v^\top(\tilde{z}_i - \tilde{z}_j))$ is strictly translation-invariant ($\nabla_\mu \equiv 0$), so only the target cross-term contributes to $\nabla_\mu \mathcal{L}_{\mathrm{SIG}}$. Writing $s = v^\top \mu$ and $\xi_i = v^\top \tilde{z}_i$ for a unit slice $v \in \mathbb{S}^{d-1}$:
+\begin{enumerate}
+  \item \emph{(Ideal continuous infinite domain, $t \in \R$)} On a fixed slice $v$ for a point mass ($\xi_i = 0$), the per-sample cross-term derivative is
+  \begin{equation}
+    F_\infty(s) := \frac{\partial}{\partial s}\!\left(-2\int_{-\infty}^{\infty} e^{-t^2}\cos(t s)\,\mathrm{d}t\right)
+    = \sqrt{\pi}\,s\,e^{-s^2 / 4} \;\xrightarrow{|s|\to\infty}\; 0.
+    \label{eq:ep_inf}
+  \end{equation}
+  \item \emph{(Truncated continuous domain, $t \in [-t_{\max}, t_{\max}]$)} On a fixed slice $v$ with $\xi_i = 0$, $F_{[-t_{\max}, t_{\max}]}(s) = 2\int_{-t_{\max}}^{t_{\max}} t e^{-t^2}\sin(t s)\,\mathrm{d}t$ still vanishes as $|s|\to\infty$ via integration by parts:
+  \[
+    F_{[-t_{\max}, t_{\max}]}(s) = -\frac{4 t_{\max} e^{-t_{\max}^2}\cos(t_{\max} s)}{s} + O(s^{-2}),
+  \]
+  where $e^{-t_{\max}^2} = e^{-25} \approx 1.39 \times 10^{-11}$ at $t_{\max} = 5$.
+  \item \emph{(Implemented finite trapezoidal quadrature, $K=17$ uniform knots on $[-5, 5]$, $\Delta t = 0.625$)} The exact discrete gradient of \eqref{eq:sigreg} with respect to $\mu$ is
+  \begin{equation}
+    \nabla_\mu \mathcal{L}_{\mathrm{SIG}}^{\mathrm{quad}}(Z(\mu))
+    = \frac{2}{S}\sum_{s=1}^S v_s \sum_{i=1}^B \sum_{k=0}^{K-1} a_k\, t_k\, e^{-t_k^2}\sin\!\big(t_k v_s^\top(\tilde{z}_i + \mu)\big).
+    \label{eq:sig_disc_grad}
+  \end{equation}
+  Consequently:
+  \begin{itemize}
+    \item[(a)] \emph{Periodicity and sign-reversing aliasing on a fixed slice:} For $\xi_i = 0$, $F_{\mathrm{quad}}(s) = 2\sum_{k=0}^{K-1} a_k t_k e^{-t_k^2}\sin(t_k s)$ does \emph{not} vanish as $|s| \to \infty$; because $t_k \in \Delta t\,\mathbb{Z}$, it is strictly periodic with fundamental period $T_s = 2\pi / \Delta t = 16\pi/5 \approx 10.0531$, vanishes at $s = n\pi/\Delta t \approx 5.0265\,n$, and \emph{reverses sign} (becoming repulsive) on every odd half-period $s \in (5.027, 10.053)$, $(15.080, 20.106)$, etc.
+    \item[(b)] \emph{Uniform global upper bound:} For every batch $\tilde{Z}$, every shift $\mu \in \R^d$, and every set of unit slices $\{v_s\}_{s=1}^S \subset \mathbb{S}^{d-1}$,
+    \begin{equation}
+      \frac{1}{B}\big\|\nabla_\mu \mathcal{L}_{\mathrm{SIG}}^{\mathrm{quad}}(Z(\mu))\big\|_2
+      \;\le\; C_{\mathrm{quad}} := 2\sum_{k=0}^{K-1} a_k\,|t_k|\,e^{-t_k^2} \;\approx\; 1.8642.
+      \label{eq:sig_uniform_bound}
+    \end{equation}
+  \end{itemize}
+  \item \emph{(Isotropic random-slice expectation in $\R^d$)} Averaging the discrete 17-knot gradient \eqref{eq:sig_disc_grad} over $v \sim \mathrm{Unif}(\mathbb{S}^{d-1})$ for a point mass at $\mu = R\hat{\mu}$ ($R > 0$) yields the exact closed-form Bessel expression
+  \begin{equation}
+    \E_{v \sim \mathrm{Unif}(\mathbb{S}^{d-1})}\!\left[\frac{1}{B}\langle \hat{\mu}, \nabla_\mu \mathcal{L}_{\mathrm{SIG}}^{\mathrm{quad}}\rangle\right]
+    = 2 \sum_{k:\, t_k \neq 0} a_k\, |t_k|\, e^{-t_k^2}\,
+      \Gamma\!\left(\frac{d}{2}\right)\left(\frac{2}{|t_k| R}\right)^{\!\frac{d}{2}-1}
+      J_{\frac{d}{2}}\!\big(|t_k| R\big)
+    = O\!\left(R^{-(d-1)/2}\right),
+    \label{eq:sig_bessel}
+  \end{equation}
+  where $J_\nu$ is the Bessel function of the first kind. For $d = 64$, the expected radial restoring pull decays as $O(R^{-31.5})$: peaking at $+0.122$ near $R = 8.1$, falling to $+2.4 \times 10^{-3}$ by $R = 40$ (already below the $S = 256$ Monte Carlo standard error $\pm 6.7 \times 10^{-3}$), and dropping below $2.1 \times 10^{-7}$ for $R \ge 60$, leaving only bounded zero-mean oscillatory noise from the $S = 256$ random slices.
+\end{enumerate}
+\end{theorem}
+\begin{proof}
+Expanding $|\hat{\phi}_s(t) - e^{-t^2/2}|^2 = |\hat{\phi}_s(t)|^2 - \frac{2}{B}e^{-t^2/2}\sum_i \cos(t v_s^\top z_i) + e^{-t^2}$ shows that $|\hat{\phi}_s(t)|^2$ depends solely on pairwise differences $z_i - z_j = \tilde{z}_i - \tilde{z}_j$, so its $\mu$-gradient is identically zero. Multiplying the cross-term by $B w(t) = B e^{-t^2/2}$ cancels $1/B$ in the per-sample cross-term, leaving $-2 e^{-t^2}\sum_i \cos(t v_s^\top(\tilde{z}_i + \mu))$. Part~1 evaluates $\int_{-\infty}^\infty e^{-t^2}\cos(ts)\,\mathrm{d}t = \sqrt{\pi} e^{-s^2/4}$ and differentiates in $s$. Part~2 differentiates under the integral on $[-t_{\max}, t_{\max}]$ to obtain $2\int_{-t_{\max}}^{t_{\max}} t e^{-t^2}\sin(ts)\,\mathrm{d}t$, and integrates by parts once using $\sin(ts)\,\mathrm{d}t = -\mathrm{d}(\cos(ts))/s$. Part~3 differentiates the finite trapezoidal sum \eqref{eq:sigreg} directly to give \eqref{eq:sig_disc_grad}; periodicity follows from $t_k(s + 2\pi/\Delta t) = t_k s + 2\pi (k - 8)$, and \eqref{eq:sig_uniform_bound} follows from the triangle inequality using $\|v_s\|_2 = 1$ and $|\sin(\cdot)| \le 1$. For Part~4, using the standard spherical Fourier identity $\E_{v \sim \mathrm{Unif}(\mathbb{S}^{d-1})}[\cos(a v_1)] = \Gamma(d/2)(2/a)^{d/2-1} J_{d/2-1}(a)$ and the Bessel derivative relation $\frac{\mathrm{d}}{\mathrm{d}a}[a^{-\nu} J_\nu(a)] = -a^{-\nu} J_{\nu+1}(a)$ with $\nu = d/2 - 1$ gives $\E_v[v_1 \sin(a v_1)] = \Gamma(d/2)(2/a)^{d/2-1} J_{d/2}(a)$ for every $a = |t_k| R > 0$; summing over $k$ yields \eqref{eq:sig_bessel}, and the large-argument asymptotic $|J_{d/2}(a)| = O(a^{-1/2})$ gives $O(R^{-(d-1)/2})$.
+\end{proof}
+
+Theorem~\ref{thm:sigreg} highlights why asymptotic statements cannot be transferred naively from continuous infinite-domain \SIGReg{} to its 17-knot implementation: on any fixed slice, discrete quadrature aliases periodically rather than decaying, while in $d = 64$ under random slices it is both uniformly bounded ($\le 1.864 B$) and subject to $O(R^{-31.5})$ phase cancellation of its expected restoring pull (Figure~\ref{fig:sigreg_cross}a--b). Unlike \PolarReg{}'s unbounded linear radial restoring lower bound (Proposition~\ref{prop:polar_radial}), discrete \SIGReg{} cannot supply a restoring force proportional to arbitrarily large mean displacement.
+
+\begin{proposition}[Batch-size scaling of \SIGReg{} objective vs.\ empirical gradient ratio]
+\label{prop:batch}
+Hold the data distribution, encoder weights, predictor weights, and slice count $S$ fixed while varying batch size $B$ for i.i.d.\ batches $z_1, \dots, z_B$. Because \eqref{eq:sigreg} carries an explicit factor $B$ while $\mathcal{L}_{\mathrm{trans}}$ and $\mathcal{L}_{\mathrm{Polar}}$ are batch-averaged ($1/B$):
+\begin{enumerate}
+  \item \emph{(Non-null population discrepancy)} If the population characteristic function of $v^\top z$ differs from $e^{-t^2/2}$ on the active knots with non-vanishing gradient, then $\|\nabla_{z_i}\mathcal{L}_{\mathrm{SIG}}^{\mathrm{quad}}\|_2 = \Theta_p(1)$ per sample, so $\|\nabla_Z \mathcal{L}_{\mathrm{SIG}}^{\mathrm{quad}}\|_F = \Theta_p(\sqrt{B})$, whereas $\|\nabla_Z \mathcal{L}_{\mathrm{trans}}\|_F = \Theta_p(B^{-1/2})$ (for batch-averaged transition losses). Under these fixed-distribution conditions, the Frobenius gradient ratio scales linearly: $\gamma_0(\lambda; B) = \Theta_p(B)$, whereas \PolarReg{}'s ratio is $O_p(1)$ in $B$.
+  \item \emph{(Isotropic Gaussian null)} If instead $z_i \stackrel{\mathrm{i.i.d.}}{\sim} \mathcal{N}(0, I_d)$, the empirical characteristic-function residual $|\hat{\phi}_s(t_k) - e^{-t_k^2/2}| = O_p(B^{-1/2})$ cancels one factor of $\sqrt{B}$ in the gradient, yielding $\|\nabla_Z \mathcal{L}_{\mathrm{SIG}}^{\mathrm{quad}}\|_F = O_p(1)$ and sub-linear ratio scaling $\gamma_0(\lambda; B) = O_p(\sqrt{B})$.
+\end{enumerate}
+\end{proposition}
+\begin{proof}
+For $\mathcal{L}_{\mathrm{SIG}}^{\mathrm{quad}} = \frac{B}{S}\sum_{s,k} a_k w(t_k)|\hat{\phi}_s(t_k) - \phi^*(t_k)|^2$, differentiating with respect to $z_i$ yields $\nabla_{z_i}\mathcal{L}_{\mathrm{SIG}}^{\mathrm{quad}} = \frac{2}{S}\sum_{s,k} a_k w(t_k) t_k v_s\,\mathrm{Im}\!\big((\hat{\phi}_s(t_k) - \phi^*(t_k)) e^{-\mathrm{i} t_k v_s^\top z_i}\big)$, where the prefactor $B$ cancels $1/B$ in $\partial\hat{\phi}_s/\partial z_i$. Under fixed non-null discrepancy $|\phi_s(t_k) - \phi^*(t_k)| = \Omega(1)$, each row has $\Theta_p(1)$ norm, so summing $B$ squared row norms gives $\|\nabla_Z \mathcal{L}_{\mathrm{SIG}}^{\mathrm{quad}}\|_F = \Theta_p(\sqrt{B})$. Under the null $\phi_s = \phi^*$, the central limit theorem gives $\hat{\phi}_s(t_k) - \phi^*(t_k) = O_p(B^{-1/2})$, reducing each row norm to $O_p(B^{-1/2})$ and the Frobenius norm to $O_p(1)$. For any batch-averaged loss $\mathcal{L}_{\mathrm{trans}} = \frac{1}{B}\sum_{i=1}^B \ell_i(z_i)$, each row gradient scales as $\Theta_p(1/B)$, giving Frobenius norm $\Theta_p(B^{-1/2})$; taking the ratio \eqref{eq:gratio} yields $\Theta_p(B)$ (non-null) and $O_p(\sqrt{B})$ (null).
+\end{proof}
+
+We verified Proposition~\ref{prop:batch} numerically across $B \in \{64, 128, 256, 512, 1024\}$: on a fixed non-null collapsed distribution ($z_i \sim \mathcal{N}(0.15\mathbf{1}, 0.04 I_{64})$), $\|\nabla_Z \mathcal{L}_{\mathrm{SIG}}\|_F / \|\nabla_Z \mathcal{L}_{\mathrm{MSE}}\|_F$ doubles almost exactly at every doubling of $B$ ($86.2 \to 171.8 \to 343.5 \to 688.0 \to 1{,}368.6$), whereas on $\mathcal{N}(0, I_{64})$ it grows as $\sqrt{B}$ ($6.27 \to 8.92 \to 11.06 \to 16.03 \to 20.43$), and \PolarReg{} stays invariant ($9.14$--$9.24$ on the non-null distribution). Crucially, linear scaling of $\gamma_0$ with $B$ requires holding both data distribution and model configuration fixed; changing markets, modalities, or loss weights simultaneously alters $\|\nabla_Z \mathcal{L}_{\mathrm{trans}}\|_F$ and the embedding distribution as well.
 
 % ==============================================================================
 \section{Controlled Synthetic Mechanism Study (1,265 CPU Runs)}
 \label{sec:synthetic}
 
-Before testing interventions on multi-hour GPU runs, we conducted three progressive CPU studies totaling $1{,}265$ unique training runs ($485$ diagnostic runs + $240$ confirmation runs + $20$ matched-radius controls + $520$ objective/order/covariance control runs) on a 2-layer MLP encoder ($d=64$, EMA target, 4-expert or 1-expert Laplace-Lift predictor) trained on independent multi-timescale synthetic AR(1) processes with hidden slow factors (evaluated via frozen ridge $R^2$ at horizon $+60$). Across confirmation and control phases, we evaluated 5 fresh independent AR(1) series $\times$ 2 training seeds per phase; reported $\pm$ intervals are standard deviations across the 5 independent series means.
+Before testing interventions on multi-hour GPU runs, we conducted three progressive CPU studies totaling $1{,}265$ unique training runs: $485$ diagnostic runs (deduplicated across 535 sub-experiment specifications in \texttt{study\_results.json}), $240$ confirmation runs, $20$ matched-radius controls, and $520$ objective/covariance/order control runs. All runs train a 2-layer MLP encoder ($64 \to 128 \to 64$, GELU, EMA decay $0.98$) and a 4-expert or 1-expert Laplace-Lift predictor ($\mathcal{L}_{\mathrm{aux}} = 0$, AdamW $\text{lr} = 3\times 10^{-3}$, weight decay $0.01$, $B = 128$) on rotated multi-timescale AR(1) series ($d = 64$, $k_{\mathrm{slow}} = 4$ persistent factors with $\rho_{\mathrm{slow}} = 0.995$, $60$ fast factors with $\rho_{\mathrm{fast}} = 0.20$, purged train/test split), scored by out-of-sample frozen Ridge $R^2$ on the hidden slow factors at horizon $+60$. In confirmation and control suites, we evaluate 5 fresh independent AR(1) series $\times$ 2 training seeds per series; reported $\pm$ values are sample standard deviations across the 5 independent series means.
 
 \begin{table}[t]
 \centering
-\caption{\textbf{Controlled CPU synthetic suite (520 runs across 5 independent AR(1) series):} Representation rank change ($\Delta\reff$ vs.\ matched \NoReg{} at step~300) across transition objectives at equalized initial gradient ratio $\gamma_0 \in \{0.05, 0.30\}$. Under weak regularization ($\gamma_0 = 0.05$), both \PolarReg{} variants \emph{increase} rank under MSE, Identity, and Fixed Temporal OU covariance, yet \emph{reduce} rank below \NoReg{} under Learned State-Dependent OU on $5/5$ series (with both 4 experts and 1 expert).}
+\caption{\textbf{Controlled CPU synthetic suite (520 runs across 5 independent AR(1) series):} Representation rank change ($\Delta\reff$ vs.\ matched \NoReg{} at step~300) across transition objectives at equalized step-0 gradient ratio $\gamma_0 \in \{0.05, 0.30\}$. Under weak regularization ($\gamma_0 = 0.05$), both \PolarReg{} variants \emph{increase} rank under MSE, Identity, and Fixed Temporal OU covariance, yet \emph{reduce} mean rank below \NoReg{} under Learned State-Dependent OU ($5/5$ series for 4-expert variants and 1-expert \PolarReg{} 1/1; $4/5$ series for 1-expert \PolarReg{} 3/2), while Learned $-$ Fixed is negative on $5/5$ series across both variants and expert counts. Parentheses in the rightmost column denote the fraction of the 5 series with negative Learned $-$ Fixed; equalizing $\gamma_0$ uses different nominal $\lambda$ values per transition objective.}
 \label{tab:synth_controls}
 \small
-\setlength{\tabcolsep}{4.8pt}
+\setlength{\tabcolsep}{4.6pt}
 \begin{tabular}{@{}lcrrrrrr@{}}
 \toprule
 Method & $\gamma_0$ & Experts & MSE & Identity ($I$) & Fixed Temp.\ OU & Learned OU & Learned $-$ Fixed \\
 \midrule
 \PolarReg{} 1/1 & $0.05$ & 4 & $+4.48$ & $+2.85$ & $+9.22$ & $\mathbf{-4.93}$ & $-14.14 \pm 1.76$ ($5/5$) \\
 \PolarReg{} 3/2 & $0.05$ & 4 & $+5.14$ & $+3.77$ & $+10.94$ & $\mathbf{-2.89}$ & $-13.83 \pm 1.71$ ($5/5$) \\
-\SIGReg{}       & $0.05$ & 4 & $-0.42$ & $-1.98$ & $+0.42$ & $-0.91$ & $-1.33 \pm 3.16$ \\
+\SIGReg{}       & $0.05$ & 4 & $-0.42$ & $-1.98$ & $+0.42$ & $-0.91$ & $-1.33 \pm 3.16$ ($3/5$) \\
 \midrule
 \PolarReg{} 1/1 & $0.05$ & 1 & --- & $+3.66$ & $+4.87$ & $\mathbf{-2.94}$ & $-7.81 \pm 1.54$ ($5/5$) \\
 \PolarReg{} 3/2 & $0.05$ & 1 & --- & $+4.66$ & $+6.52$ & $\mathbf{-0.92}$ & $-7.44 \pm 1.80$ ($5/5$) \\
-\SIGReg{}       & $0.05$ & 1 & --- & $+0.36$ & $-0.05$ & $+0.50$ & $+0.55 \pm 4.12$ \\
+\SIGReg{}       & $0.05$ & 1 & --- & $+0.36$ & $-0.05$ & $+0.50$ & $+0.55 \pm 4.12$ ($2/5$) \\
 \midrule
-\PolarReg{} 1/1 & $0.30$ & 4 & $+27.67$ & --- & --- & $+12.19$ & --- \\
-\PolarReg{} 3/2 & $0.30$ & 4 & $+27.19$ & --- & --- & $+11.76$ & --- \\
-\SIGReg{}       & $0.30$ & 4 & $+21.71$ & --- & --- & $+7.59$ & --- \\
+\PolarReg{} 1/1 & $0.30$ & 4 & $+27.67$ & $+27.29$ & $+23.72$ & $+12.19$ & $-11.53 \pm 5.92$ ($5/5$) \\
+\PolarReg{} 3/2 & $0.30$ & 4 & $+27.19$ & $+26.39$ & $+23.87$ & $+11.76$ & $-12.10 \pm 5.59$ ($5/5$) \\
+\SIGReg{}       & $0.30$ & 4 & $+21.71$ & $+20.29$ & $+20.02$ & $+7.59$ & $-12.43 \pm 5.00$ ($5/5$) \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Four clean mechanistic findings emerge from the synthetic suite (Table~\ref{tab:synth_controls} and Figure~\ref{fig:cov_mech}a):
+Four controlled mechanistic findings emerge (Table~\ref{tab:synth_controls} and Figure~\ref{fig:cov_mech}a):
 \begin{enumerate}
-  \item \textbf{Sign reversal from learned OU covariance:} At weak calibrated $\gamma_0 = 0.05$, replacing the learned state-dependent OU covariance with a frozen step-0 router-weighted temporal OU covariance reverses \PolarReg{}'s effect from negative ($-4.93$ for 1/1, $-2.89$ for 3/2) to strongly positive ($+9.22$ and $+10.94$; learned $-$ fixed $= -14.14 \pm 1.76$ and $-13.83 \pm 1.71$, negative on $5/5$ series). Because the same reversal persists with $E=1$ expert ($-7.81 \pm 1.54$ and $-7.44 \pm 1.80$, $5/5$ series), expert routing is \emph{not} required. Importantly, freezing $\Sigma_{i,e}$ simultaneously removes covariance adaptation, state dependence, and covariance-side pole gradients; hence we attribute the backfire to \emph{learned covariance feedback} rather than the $\log\det$ term in isolation (indeed, at step 300 $\log\det / H$ differed from \NoReg{} by only $-0.063$).
-  \item \textbf{Calibration vs.\ nominal $\lambda$:} Under OU-GMM at fixed $\lambda = 0.05$, switching \PolarReg{} $1/1 \to 3/2$ triples the step-0 gradient ratio ($0.050 \to 0.151$), raising rank from $12.47 \to 20.95$ (above \NoReg{} $17.41$) and slow-factor $R^2$ from $0.082 \to 0.162$ ($5/5$ series). At moderate $\gamma_0 = 0.30$, all three regularizers increase rank and improve slow-factor $R^2$ over \NoReg{} ($0.170, 0.184, 0.168$ vs.\ $0.079$).
-  \item \textbf{Finite-time path dependence at equal nominal exposure:} Running two matched branches for 300 steps at $\lambda_{\mathrm{low}}$ and 300 steps at $\lambda_{\mathrm{high}}$ in opposite order followed by 1{,}200 common steps at $\lambda_{\mathrm{mid}}$ (exact equal $\sum \lambda_t$ from step 600 onward, identical batch streams and AdamW/EMA state) yields a large persistent advantage for front-loading across $5/5$ series: \PolarReg{} 1/1 ($58.02$ vs.\ $9.66$, $\Delta = +48.37 \pm 3.01$), \PolarReg{} 3/2 ($58.86$ vs.\ $42.93$, $\Delta = +15.92 \pm 2.59$), and \SIGReg{} ($50.85$ vs.\ $16.09$, $\Delta = +34.75 \pm 7.60$). Reversing ramps in our 240-run confirmation study likewise reversed the branch sign on $5/5$ series at both 100 and 300 steps/level. We carefully characterize this as \emph{finite-time path dependence} rather than claiming asymptotic bistability, as the back-loaded branch recovers slowly over long common tails.
-  \item \textbf{Last-layer initial norm scaling:} Scaling only the final linear layer at initialization (preserving exact centered geometry) from mean norm $0.41 \to 1.65 \to 4.11 \to 11.44$ shifts weak-$\lambda$ step-600 rank from $2.82 \to 5.21 \to 18.31 \to 54.08$ (\PolarReg{}) and $2.54 \to 4.98 \to 41.12 \to 56.18$ (\SIGReg{}).
+  \item \textbf{Sign reversal from replacing learned OU covariance with a fixed covariance control:} At $\gamma_0 = 0.05$, switching from learned state-dependent OU covariance to the frozen step-0 temporal OU covariance reverses \PolarReg{}'s rank change from negative ($-4.93$ for 1/1, $-2.89$ for 3/2) to strongly positive ($+9.22$ and $+10.94$; Learned $-$ Fixed $= -14.14 \pm 1.76$ and $-13.83 \pm 1.71$, negative on $5/5$ series). The same reversal occurs with $E = 1$ expert ($-7.81 \pm 1.54$ and $-7.44 \pm 1.80$, $5/5$ series), showing that MoE routing is not required. Because freezing $\Sigma_{i,e}$ simultaneously removes covariance adaptation, state dependence, covariance-side pole gradients, and expert-specific covariance variation---and changes the calibrated nominal $\lambda$ required to match $\gamma_0 = 0.05$---this intervention isolates the net effect of the learned-covariance block rather than any single sub-term (indeed, at step~300 posterior $\log\det/H$ differed from \NoReg{} by only $+0.069 \pm 0.037$ for \PolarReg{} 1/1 and $+0.090 \pm 0.105$ for 3/2).
+  \item \textbf{Calibration vs.\ nominal $\lambda$:} Under learned OU-GMM at fixed $\lambda = 0.05$, switching \PolarReg{} $1/1 \to 3/2$ triples the step-0 gradient ratio ($0.050 \to 0.151$), raising rank from $12.47 \pm 0.65 \to 20.95 \pm 2.05$ (above \NoReg{} $17.41 \pm 0.94$) and slow-factor $R^2$ from $0.082 \to 0.162$. At moderate $\gamma_0 = 0.30$, all three regularizers increase rank and improve slow-factor $R^2$ over \NoReg{} ($0.170, 0.184, 0.168$ vs.\ $0.079$), though Learned OU still suppresses rank by $-11.5$ to $-12.4$ relative to Fixed OU ($5/5$ series).
+  \item \textbf{Finite-time path dependence at matched nominal exposure:} Running two matched branches for 300 steps at $\lambda_{\mathrm{low}}$ and 300 steps at $\lambda_{\mathrm{high}}$ in opposite order followed by $1{,}200$ common steps at $\lambda_{\mathrm{mid}}$ (constant LR, matched initial parameters, optimizer/EMA initialization, batch stream, and $\sum_t \lambda_t$ from step~600 onward) produces a persistent advantage for front-loading across $5/5$ series: \PolarReg{} 1/1 ($58.02$ vs.\ $9.66$, $\Delta = +48.37 \pm 3.01$), \PolarReg{} 3/2 ($58.86$ vs.\ $42.93$, $\Delta = +15.92 \pm 2.59$), and \SIGReg{} ($50.85$ vs.\ $16.09$, $\Delta = +34.75 \pm 7.60$). Reversing ramps in the 240-run confirmation suite likewise reversed branch ordering on $5/5$ series at both 100 and 300 steps per level. We characterize this as \emph{finite-time path dependence} rather than asymptotic bistability, as the back-loaded branch recovers slowly over extended common tails.
+  \item \textbf{Last-layer initial norm scaling:} Scaling only the final linear layer at initialization (preserving exact centered direction geometry) from mean norm $0.41 \to 1.65 \to 4.11 \to 11.44$ shifts weak-$\lambda$ step-600 rank from $2.82 \to 5.21 \to 18.31 \to 54.08$ (\PolarReg{}) and $2.54 \to 4.98 \to 41.12 \to 56.18$ (\SIGReg{}).
 \end{enumerate}
 
 % ==============================================================================
 \section{Real-World Financial World Model and Experimental Protocol}
 \label{sec:setup}
 
-To test whether these synthetic mechanisms govern real, large-scale representation learning---and whether they materially impact downstream forecasts---we transfer every intervention directly to \NAVL{}, a 9.74M-parameter multimodal financial world model.
+To test whether these synthetic dynamics govern a large multimodal architecture and affect downstream forecasting, we evaluate them on \NAVL{}, a 9.74M-parameter financial world model. Full hyperparameter, ETL, normalization, baseline-fitting, and bootstrap specifications are documented in Appendix~\ref{app:repro}.
 
-\paragraph{Architecture (\NAVL{}, 9,741,071 trainable parameters).}
-At each 5-minute bar $t$, the model ingests a 16-bar context of:
-(a)~masked 2D implied-volatility and signed dealer gamma-exposure ($\GEX$) grids on a $(21 \text{ log-moneyness } k \in [-0.35, 0.35] \times 5 \text{ tenors } \tau \in \{1, 3, 7, 14, 30\}\text{d})$ mesh, encoded by a 2D Haar Wavelet--Fourier Neural Operator (\texttt{W-FNO}, \citealp{li2021fno,tripura2023wno}); and
-(b)~high-frequency order-book microstructure (realized volatility, signed order-flow imbalance, spread proxy, volume, and trade intensity), encoded by a Log-Signature Selective State Space Model \citep{chevyrev2016primer,gu2024mamba}.
-Cross-modal fusion projects into a 64-D latent state $z_t \in \R^{64}$. A 4-expert Laplace-Lift Mixture-of-Experts predictor propagates $z_t$ across four horizons $\mathcal{H} = \{+5\text{m}, +20\text{m}, +75\text{m}, +5\text{h}\}$ (1, 4, 15, 60 bars) under \eqref{eq:ou_nll}. Future IV surfaces are decoded by a differentiable per-tenor Extended SSVI (\texttt{eSSVI}) projection \citep{gatheral2014ssvi,hendriks2019extended,corbetta2019robust} that enforces exact calendar monotonicity and butterfly convexity ($0.00\%$ static arbitrage by construction). Liquidity heads predict multi-horizon realized volatility ($\RV$), spread, and top-decile tail stress via both an end-to-end head with a causal 7-day Corsi HAR skip connection \citep{corsi2009har} and an independent \textbf{frozen-$z_t$ linear ridge/logistic probe with zero HAR skip}, isolating the predictive content carried purely by the learned latent state $z_t$.
+\paragraph{Architecture and joint multi-task training (\NAVL{}, 9,741,071 trainable parameters).}
+At each 5-minute bar $t$, the model ingests an \textbf{8-bar context} ($40$ minutes) of:
+(a)~masked 2D options surfaces on a $(16 \text{ log-moneyness } k \in [-0.35, 0.25] \times 12 \text{ tenors } \tau \in \{1, 2, 4, 7, 14, 21, 30, 45, 60, 90, 120, 180\}\text{d})$ grid with $4$ channels (nominal-tenor total variance $w$, bid--ask IV spread proxy, signed $\log(1+|\GEX|)$, and $\log(1+\text{abs OI})$) and $55\%$ random masking combined with missing-quote masks, encoded by a 4-layer 2D Haar Wavelet--Fourier Neural Operator (\texttt{W-FNO}, \citealp{li2021fno,tripura2023wno}); and
+(b)~order-book microstructure across $32$ sub-steps per bar and $8$ strictly causally normalized channels (standardized return, $\operatorname{arcsinh}$ order-flow imbalance, log relative spread, book/trade imbalance, log realized volatility, dollar-volume--volatility z-score, normalized dealer $\GEX$, and negative-$\GEX$ stress interaction), encoded by a multi-scale Haar scattering + depth-2 Log-Signature front-end and 4-layer real-diagonal Selective State Space Model \citep{mallat2012scattering,chevyrev2016primer,gu2022s4d,gu2024mamba}.
+Gated cross-modal fusion plus a 1-layer GRU projects into $z_t \in \R^{64}$. A 4-expert, top-2 Laplace-Lift MoE predictor ($16$ log-spaced poles) propagates $z_t$ across horizons $\mathcal{H} = \{+5\text{m}, +20\text{m}, +75\text{m}, +5\text{h}\}$ ($1, 4, 15, 60$ bars) under \eqref{eq:ou_nll}.
 
-\paragraph{Datasets and strict exploratory-vs-confirmatory separation.}
+Importantly, \NAVL{} is trained via \textbf{joint end-to-end multi-task optimization} (not separate pretraining and fine-tuning):
+\[
+  \mathcal{L} = 1.0\,\mathcal{L}_{\mathrm{trans}} + \lambda_t\,\mathcal{L}_{\mathrm{reg}} + 0.25\,\mathcal{L}_{\mathrm{surf}} + 0.25\,\mathcal{L}_{\mathrm{liq}} + 0.01\,\mathcal{L}_{\mathrm{bal}},
+\]
+where $\mathcal{L}_{\mathrm{surf}}$ is masked Smooth-L1 loss on $\log w$ decoded by \texttt{HardESSVISurfaceHead}, $\mathcal{L}_{\mathrm{liq}}$ is Smooth-L1 loss on future $(\log \RV, \log \text{spread})$ changes across the 4 horizons (with a causal 12-feature 7-day Corsi HAR \citealp{corsi2009har} residual skip), and $\mathcal{L}_{\mathrm{bal}}$ is Switch load-balancing loss.
+
+\paragraph{Surface parameterization vs.\ discrete arbitrage diagnostics.}
+\texttt{HardESSVISurfaceHead} implements the per-tenor box-cone \texttt{eSSVI} parameterization of \citet{hendriks2019extended} and \citet{corbetta2019robust} in wing coordinates $u_j = \psi_j(1+\rho_j)$, $v_j = \psi_j(1-\rho_j)$ with strictly increasing ATM total variances $\theta_j$, safety margin $1.96 < 2.0$, and nested bounds $u_j \in [u_{j-1}, \min(\text{cap}_j, \frac{\theta_j}{\theta_{j-1}} u_{j-1})]$ (and identically for $v_j$). By \citet{hendriks2019extended} and \citet{corbetta2019robust} (building on \citealp[Thms.~4.1--4.2]{gatheral2014ssvi}), these box-cone constraints are sufficient to guarantee calendar monotonicity and SSVI butterfly bounds across the linearly interpolated tenor span $[\tau_1, \tau_{12}]$. Independently, our evaluator runs finite-difference grid checks (\texttt{static\_arbitrage\_diagnostics}, tolerance $-10^{-6}$) on the $16 \times 12$ grid, reporting calendar violation rate over $16 \times 11 = 176$ adjacent tenor pairs and butterfly violation rate over $14 \times 12 = 168$ interior strike--tenor nodes. Because these two violation rates have different denominators and non-disjoint cells, we always report them separately (and use $\max(\text{Cal.}, \text{Bfly.})$ when plotting a scalar axis) rather than summing them.
+
+\paragraph{Frozen-$z_t$ linear Ridge probe (no HAR skip).}
+To evaluate the linear accessibility of the learned latent state $z_t$ without the end-to-end HAR skip connection, we fit a single closed-form FP64 \textbf{Ridge regression} (no logistic head and no validation/test hyperparameter search) on up to $4{,}096$ chronologically strided training origins (with random surface masking active), using fixed penalty $\alpha = 10^{-2}\max(\mathrm{mean}(X_{\mathrm{tr},c}^2), 10^{-6}) N_{\mathrm{tr}}$, to predict all $2H = 8$ future $(\log\RV, \log\text{spread})$ targets. Frozen-probe Tail AUROC ranks realized top-decile mean liquidity stress (thresholded at the evaluation split's 90th percentile) using the mean predicted stress across horizons and channels.
+
+\paragraph{Datasets, evaluation protocol, and workflow safeguards.}
 \begin{itemize}
-  \item \textbf{Cryptocurrency Derivatives (\texttt{BTC+ETH}, primary benchmark):} 36 monthly shards spanning Jan~2024--Jun~2025 (Deribit options trades + Binance Vision perpetual order flow; $235{,}910$ train, $47{,}030$ validation, and $31{,}480$ test origins with an 8-hour / 96-bar chronological purge between splits). Batch size $B = 1024$, AdamW \citep{loshchilov2019adamw} ($\text{lr}=3\times 10^{-4}$), 3{,}750 updates on A100-80GB in BF16 (FP32 for all losses and Cholesky solves).
-  \item \textbf{Strict confirmatory discipline:} Every stability intervention (12 Seed-13 pilot runs + 17 multi-seed replication runs across seeds $\{13, 29, 47\}$) was trained strictly with \texttt{--validation-only} and audited exclusively on \texttt{--eval-split val} ($2{,}048$ windows). Only after locking all 44 SHA-256-verified neural checkpoints and 5 classical/tabular baselines (49 models total, 0 skipped) did we execute a single \texttt{--strict-paper --eval-split test} evaluation on $4{,}096$ untouched chronological test windows, paired with a $10{,}000$-replicate C++20 moving-block bootstrap \citep{kunsch1989jackknife} (block length 15) and Holm--Bonferroni correction \citep{holm1979simple}.
-  \item \textbf{U.S.\ Equity Microstructure (\texttt{SPY+QQQ}, cross-market replication):} 8 monthly RTH shards (Databento \texttt{XNAS.ITCH}, $9{,}656$ train / $1{,}824$ val / $1{,}306$ test origins), trained in \texttt{micro\_only} mode with $B = 256$, 1{,}000 steps, 3 seeds $\{13, 29, 47\}$, holding nominal $\lambda = 0.05$ fixed across \PolarReg{} 1/1, \SIGReg{}, and \NoReg{}.
+  \item \textbf{Cryptocurrency Derivatives (\texttt{BTC+ETH}, primary 49-model benchmark):} 36 monthly shards spanning Jan~1, 2024--Jun~30, 2025 (Deribit option trades + Binance Vision perpetual order flow; $235{,}910$ train, $47{,}030$ val, $31{,}480$ test origins with a 96-bar / 8-hour chronological purge between splits; exact cutoff dates in Appendix~\ref{app:repro}). Batch size $B = 1024$, AdamW ($\text{lr}=3\times 10^{-4}$, weight decay $0.01$, grad clip $1.0$), $3{,}750$ updates on A100-80GB in BF16 (FP32 for all losses, eSSVI projection, and Cholesky solves). Final step-3{,}750 checkpoints (\texttt{--prefer-final}) are evaluated across all 44 neural models (15 base/ablation/DL-baseline runs + 12 Seed-13 stability pilots + 17 multi-seed stability replications) plus 5 classical/tabular baselines fitted strictly on train ($49$ models total, $0$ skipped).
+  \item \textbf{Exploratory validation, checkpoint freezing, and held-out test protocol:} All 29 stability-intervention runs were trained with \texttt{--validation-only} and audited on \texttt{--eval-split val} ($2{,}048$ windows). After locking the 44 checkpoints and verifying SHA-256 sidecar receipts (which guarantee artifact integrity, while workflow separation and CLI flags prevent test access prior to the final run), we executed a single \texttt{--strict-paper --eval-split test} pass on $4{,}096$ evenly strided chronological test windows paired with a $10{,}000$-replicate C++20 fold-stratified moving-block bootstrap \citep{kunsch1989jackknife} (block length $15$ sampled windows) and per-metric Holm--Bonferroni adjustment \citep{holm1979simple} across the 48 comparators against the pre-specified primary checkpoint \textsc{High}$\to$\textsc{Low} Seed~29 (designated in \nolinkurl{configs/v3_stability_crypto_multiseed_8m.yaml} before executing the multi-seed replication and before test evaluation; Appendix~\ref{app:repro}).
+  \item \textbf{U.S.\ Equity Microstructure (\texttt{SPY+QQQ}, separate 9-model cross-market study):} 8 monthly RTH shards spanning Aug~1--Nov~29, 2024 (Databento \texttt{XNAS.ITCH}, 36 post-early-close Nov~29 bars removed; $9{,}656$ train / $1{,}824$ val / $1{,}306$ test origins with 96-bar purge). These 9 models are \emph{additional} to the 49-model crypto benchmark and use \texttt{micro\_only} mode (6 non-gamma channels, \texttt{surface\_recon\_weight=0}), batch size $\mathbf{B = 512}$, $1{,}000$ updates, validation-MSE checkpoint selection (\texttt{best.pt}), and nominal $\lambda = 0.05$ across \PolarReg{} 1/1, \SIGReg{}, and \NoReg{} (3 seeds $\{13, 29, 47\}$). Neither step-0 $\gamma_0$ nor a separate frozen-$z_t$ probe was computed in this script.
 \end{itemize}
 
 \begin{table}[t]
 \centering
-\caption{\textbf{Step-0 8-batch gradient-norm audit on real 9.74M-parameter Crypto \NAVL{} ($B=1024$, initial $\|z_0\| = 1.711$).} At identical nominal $\lambda = 0.05$, \SIGReg{} exerts $349\times$ stronger embedding gradient than \PolarReg{} 1/1, while freezing the OU covariance reduces $\|\nabla_Z \mathcal{L}_{\mathrm{trans}}\|_F$ by $15.5\times$.}
+\caption{\textbf{Step-0 8-batch gradient-norm audit on Seed-13 9.74M-parameter Crypto \NAVL{} ($B=1024$, initial $\|z_0\| = 1.711$).} At identical nominal $\lambda = 0.05$, \SIGReg{} exerts $349\times$ stronger embedding gradient than \PolarReg{} 1/1, while freezing the OU covariance reduces $\|\nabla_Z \mathcal{L}_{\mathrm{trans}}\|_F$ by $15.6\times$ (computed from unrounded norms). Because \SIGReg{} samples $256$ random slices per pass, its step-0 norm varies slightly ($\approx 1$--$2\%$) across draws (the archived Seed-13 training run drew $2.197$, giving $\lambda = 0.000159$ / $0.000953$).}
 \label{tab:step0_calib}
 \small
 \begin{tabular}{@{}llrrrrr@{}}
 \toprule
 Regularizer & Transition & $\|\nabla_Z \mathcal{L}_{\mathrm{trans}}\|_F$ & $\|\nabla_Z \mathcal{L}_{\mathrm{reg}}\|_F$ ($\lambda{=}1$) & $\gamma_0(\lambda{=}0.05)$ & $\lambda(\gamma_0{=}0.05)$ & $\lambda(\gamma_0{=}0.30)$ \\
 \midrule
-\PolarReg{} 1/1 & \texttt{ou\_gmm} & $0.00698$ & $0.00639$ & $0.0458$ & $0.0546$ & $0.3276$ \\
-\PolarReg{} 3/2 & \texttt{ou\_gmm} & $0.00698$ & $0.01898$ & $0.1360$ & $0.0184$ & $0.1103$ \\
-\PolarReg{} 3/2 & \texttt{ou\_fixed\_cov} & $0.00045$ & $0.01898$ & $2.1089$ & $0.00118$ & $0.00706$ \\
-\PolarReg{} 3/2 & \texttt{mse} & $0.00057$ & $0.01898$ & $1.6649$ & $0.00151$ & $0.00908$ \\
-\texttt{polar\_naive} & \texttt{ou\_gmm} & $0.00698$ & $1.40170$ & $10.041$ & $0.00025$ & $0.00149$ \\
-\SIGReg{} & \texttt{ou\_gmm} & $0.00698$ & $2.22910$ & $\mathbf{15.968}$ & $0.00016$ & $0.00095$ \\
+\PolarReg{} 1/1 & \texttt{ou\_gmm} & $0.00698$ & $0.00639$ & $0.0458$ & $0.05460$ & $0.32758$ \\
+\PolarReg{} 3/2 & \texttt{ou\_gmm} & $0.00698$ & $0.01898$ & $0.1360$ & $0.01838$ & $0.11030$ \\
+\PolarReg{} 3/2 & \texttt{ou\_fixed\_cov} & $0.00045$ & $0.01898$ & $2.1263$ & $0.00118$ & $0.00705$ \\
+\PolarReg{} 3/2 & \texttt{mse} & $0.00057$ & $0.01898$ & $1.6507$ & $0.00151$ & $0.00909$ \\
+\texttt{polar\_naive} & \texttt{ou\_gmm} & $0.00698$ & $1.40165$ & $10.042$ & $0.00025$ & $0.00149$ \\
+\SIGReg{} & \texttt{ou\_gmm} & $0.00698$ & $2.22907$ & $\mathbf{15.970}$ & $0.00016$ & $0.00094$ \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \paragraph{Step-0 gradient audit (Table~\ref{tab:step0_calib}).}
-On the real 9.74M-parameter model, holding nominal $\lambda = 0.05$ places \PolarReg{} 1/1 at $\gamma_0 = 0.046$ (deeply sub-critical), \PolarReg{} 3/2 at $\gamma_0 = 0.136$, \texttt{polar\_naive} at $\gamma_0 = 10.0$, and \SIGReg{} at $\gamma_0 = 16.0$ ($349\times$ stronger than \PolarReg{} 1/1). Moreover, freezing the temporal OU covariance (\texttt{ou\_fixed\_cov}) immediately cuts $\|\nabla_Z \mathcal{L}_{\mathrm{trans}}\|_F$ by $15.5\times$ ($0.00698 \to 0.00045$), confirming that learned covariance gradients dominate the early transition landscape.
+On Seed-13 \NAVL{}, nominal $\lambda = 0.05$ places \PolarReg{} 1/1 at $\gamma_0 = 0.0458$, \PolarReg{} 3/2 at $\gamma_0 = 0.1360$, \texttt{polar\_naive} at $\gamma_0 = 10.04$, and \SIGReg{} at $\gamma_0 = 15.97$ ($349\times$ stronger than \PolarReg{} 1/1). Replacing \texttt{ou\_gmm} with \texttt{ou\_fixed\_cov} reduces $\|\nabla_Z \mathcal{L}_{\mathrm{trans}}\|_F$ by $15.6\times$ ($0.00698 \to 0.00045$), showing that covariance-side gradients account for the vast majority of the step-0 transition gradient norm.
 
 % ==============================================================================
 \section{Real-Market Empirical Results}
 \label{sec:results}
 
-Table~\ref{tab:confirmatory_stability} reports the complete locked confirmatory test results ($4{,}096$ untouched windows, 3 seeds $\{13, 29, 47\}$) across all stability interventions, covariance controls, and baseline regularizers. Every single ordering and zero-overlap contrast replicated identically from exploratory validation to confirmatory test (Appendix~\ref{app:val_test}).
+Table~\ref{tab:confirmatory_stability} reports the held-out crypto test results ($4{,}096$ windows, 3 seeds $\{13, 29, 47\}$) across all stability interventions, covariance controls, and baseline regularizers. Every qualitative regime ordering replicated cleanly from exploratory validation to held-out test (Appendix~\ref{app:val_test}). Throughout, because multi-seed GPU comparisons use $N = 3$ training seeds per arm, we report individual seed values (Appendix~\ref{app:per_seed}) and mean $\pm$ sample SD as descriptive evidence of consistent separation rather than claiming across-seed statistical significance from $N = 3$ alone.
 
 \begin{table}[t]
 \centering
-\caption{\textbf{Locked confirmatory crypto test split ($4{,}096$ untouched windows, 3 seeds $\{13,29,47\}$, mean $\pm$ SD):} Representation geometry, frozen-$z_t$ linear probes (no HAR skip), and end-to-end liquidity heads across stability interventions (surface IV RMSE is $9.95\%$--$9.99\%$ at $0.00\%$ arb across all models; see Table~\ref{tab:financial_bench}). Bold highlights sweet-spot leaders and zero-overlap causal wins.}
+\caption{\textbf{Held-out crypto test split ($4{,}096$ windows, 3 seeds $\{13,29,47\}$, mean $\pm$ SD):} Representation geometry, frozen-$z_t$ Ridge probes (no HAR skip), and full liquidity heads across stability interventions (surface IV RMSE row means span $9.95\%$--$9.99\%$, individual seeds $9.92\%$--$10.03\%$, all at $0.00\%/0.00\%$ grid violations; Table~\ref{tab:financial_bench}). Bold highlights leading high-rank/high-probe runs and key regime contrasts.}
 \label{tab:confirmatory_stability}
 \scriptsize
 \setlength{\tabcolsep}{2.4pt}
@@ -313,186 +416,206 @@ Table~\ref{tab:confirmatory_stability} reports the complete locked confirmatory 
 \cmidrule(lr){3-6}\cmidrule(lr){7-9}\cmidrule(lr){10-11}
 Configuration & $N$ & $\reff$ & $\|z\|$ & $\etamu$ & $\rho_{\mathrm{stress}}$ & RV $R^2$ & Spd $R^2$ & AUROC & RV $R^2$ & Spd $R^2$ \\
 \midrule
-\multicolumn{11}{@{}l}{\textit{Sweet-spot non-isotropic models}} \\
+\multicolumn{11}{@{}l}{\textit{High-rank, high-probe non-isotropic configurations}} \\
 \texttt{polar\_naive} ($\lambda{=}0.05$) & 3 & $\mathbf{51.6\pm1.1}$ & $2.82\pm1.77$ & $.024$ & $+.083\pm.050$ & $\mathbf{+.309\pm.004}$ & $\mathbf{+.321\pm.003}$ & $\mathbf{.867\pm.004}$ & $\mathbf{+.326\pm.001}$ & $\mathbf{+.322\pm.007}$ \\
-\textsc{High}$\to$\textsc{Low} \PolarReg{} 3/2 & 3 & $\mathbf{48.3\pm4.1}$ & $\mathbf{7.85\pm0.12}$ & $.029$ & $\mathbf{+.076\pm.029}$ & $\mathbf{+.267\pm.007}$ & $\mathbf{+.281\pm.010}$ & $\mathbf{.852\pm.007}$ & $+.321\pm.003$ & $\mathbf{+.308\pm.002}$ \\
+\textsc{High}$\to$\textsc{Low} \PolarReg{} 3/2 & 3 & $\mathbf{48.3\pm4.1}$ & $\mathbf{7.85\pm0.12}$ & $.029$ & $+.076\pm.029$ & $\mathbf{+.267\pm.007}$ & $\mathbf{+.281\pm.010}$ & $\mathbf{.852\pm.007}$ & $+.321\pm.003$ & $\mathbf{+.308\pm.002}$ \\
 \midrule
-\multicolumn{11}{@{}l}{\textit{Warmup-neutralized equal-exposure order reversal ($1.000000\times$ identical $\sum\lambda_t$ and $\sum\eta_t\lambda_t$ to \textsc{High}$\to$\textsc{Low})}} \\
+\multicolumn{11}{@{}l}{\textit{Equal-exposure order reversal (matched $\sum\lambda_t$ and $\sum\eta_t\lambda_t$ to \textsc{High}$\to$\textsc{Low})}} \\
 \textsc{Low}$\to$\textsc{High} \PolarReg{} 3/2 & 3 & $18.1\pm5.3$ & $7.70\pm0.04$ & $.087$ & $+.068\pm.014$ & $+.182\pm.034$ & $+.139\pm.025$ & $.762\pm.024$ & $+.324\pm.005$ & $+.263\pm.009$ \\
 \midrule
-\multicolumn{11}{@{}l}{\textit{Objective \& covariance controls (matched seed, weights, and batch stream)}} \\
+\multicolumn{11}{@{}l}{\textit{Objective \& covariance controls (matched initial weights and batch streams)}} \\
 \NoReg{} (\texttt{ou\_fixed\_cov}) & 3 & $28.4\pm2.5$ & $2.47\pm1.00$ & $.565$ & $+.119\pm.038$ & $+.256\pm.009$ & $+.264\pm.016$ & $.855\pm.008$ & $+.276\pm.017$ & $+.284\pm.019$ \\
-\PolarReg{} 3/2 $\gamma{=}0.05$ (\texttt{ou\_fixed\_cov}) & 3 & $\mathbf{21.8\pm1.6}$ & $7.05\pm0.15$ & $.198$ & $+.001\pm.091$ & $\mathbf{+.255\pm.008}$ & $\mathbf{+.261\pm.013}$ & $\mathbf{.848\pm.008}$ & $+.275\pm.011$ & $+.277\pm.014$ \\
-\NoReg{} (\texttt{mse}, seed 13) & 1 & $27.3$ & $2.84$ & $.620$ & $+.103$ & $+.257$ & $+.267$ & $.850$ & $+.280$ & $+.290$ \\
-\PolarReg{} 3/2 $\gamma{=}0.05$ (\texttt{mse}, s13) & 1 & $22.3$ & $7.30$ & $.140$ & $+.051$ & $+.219$ & $+.223$ & $.847$ & $+.239$ & $+.237$ \\
+\PolarReg{} 3/2 $\gamma_0{=}0.05$ (\texttt{ou\_fixed\_cov}) & 3 & $\mathbf{21.8\pm1.6}$ & $7.05\pm0.15$ & $.198$ & $+.001\pm.091$ & $\mathbf{+.255\pm.008}$ & $\mathbf{+.261\pm.013}$ & $\mathbf{.848\pm.008}$ & $+.275\pm.011$ & $+.277\pm.014$ \\
+\NoReg{} (\texttt{mse}, seed 13) & 1 & $27.3$ & $2.86$ & $.622$ & $+.103$ & $+.257$ & $+.267$ & $.850$ & $+.280$ & $+.290$ \\
+\PolarReg{} 3/2 $\gamma_0{=}0.05$ (\texttt{mse}, s13) & 1 & $22.3$ & $7.26$ & $.138$ & $+.051$ & $+.219$ & $+.223$ & $.847$ & $+.239$ & $+.237$ \\
 \PolarReg{} 1/1 $\lambda{=}0.05, \|z_0\|{=}8$ (s13) & 1 & $14.5$ & $6.84$ & $.168$ & $+.058$ & $+.259$ & $+.247$ & $.854$ & $+.323$ & $+.284$ \\
 \NoReg{} (\texttt{ou\_gmm}, control) & 3 & $12.8\pm3.5$ & $0.97\pm0.09$ & $.984$ & $-.011\pm.131$ & $+.237\pm.027$ & $+.234\pm.049$ & $.830\pm.030$ & $+.302\pm.006$ & $+.256\pm.018$ \\
 \midrule
-\multicolumn{11}{@{}l}{\textit{Sub-critical backfiring \& \SIGReg{} instability spectrum (all \texttt{ou\_gmm})}} \\
-\PolarReg{} 3/2 $\gamma{=}0.05$ & 3 & $3.0\pm0.6$ & $7.42\pm0.39$ & $.640$ & $-.042\pm.104$ & $+.139\pm.006$ & $+.111\pm.006$ & $.715\pm.013$ & $+.295\pm.013$ & $+.236\pm.010$ \\
-\PolarReg{} 1/1 $\lambda{=}0.05$ ($\gamma{\approx}.05$) & 3 & $4.4\pm3.1$ & $7.32\pm0.41$ & $.469$ & $-.035\pm.119$ & $+.158\pm.041$ & $+.140\pm.055$ & $.747\pm.060$ & $+.307\pm.014$ & $+.257\pm.026$ \\
-\SIGReg{} $\gamma{=}0.05$ ($\lambda{\approx}.00016$) & 3 & $6.2\pm4.7$ & $3.36\pm2.80$ & $.051$ & $+.071\pm.081$ & $+.216\pm.042$ & $+.213\pm.085$ & $.808\pm.047$ & $+.306\pm.019$ & $+.255\pm.028$ \\
-\SIGReg{} $\gamma{=}0.30^*$ ($\lambda{\approx}.00095$) & 3 & $14.3\pm6.6$ & $342.6\pm578.9$ & $.366$ & $+.034\pm.114$ & $+.198\pm.090$ & $+.182\pm.104$ & $.775\pm.117$ & $+.300\pm.042$ & $+.258\pm.060$ \\
-\SIGReg{} $\lambda{=}0.05$ ($\gamma{=}16$, noise-wash) & 3 & $60.2\pm0.3$ & $7.96\pm0.03$ & $.002$ & $-.012\pm.025$ & $\mathbf{+.150\pm.004}$ & $\mathbf{+.105\pm.005}$ & $\mathbf{.738\pm.016}$ & $+.308\pm.001$ & $+.243\pm.003$ \\
+\multicolumn{11}{@{}l}{\textit{Sub-critical backfiring \& \SIGReg{} spectrum (all \texttt{ou\_gmm})}} \\
+\PolarReg{} 3/2 $\gamma_0{=}0.05$ & 3 & $3.0\pm0.6$ & $7.42\pm0.39$ & $.640$ & $-.042\pm.104$ & $+.139\pm.006$ & $+.111\pm.006$ & $.715\pm.013$ & $+.295\pm.013$ & $+.236\pm.010$ \\
+\PolarReg{} 1/1 $\lambda{=}0.05$ ($\gamma_0{\approx}.05$) & 3 & $4.4\pm3.1$ & $7.32\pm0.41$ & $.469$ & $-.035\pm.119$ & $+.158\pm.041$ & $+.140\pm.055$ & $.747\pm.060$ & $+.307\pm.014$ & $+.257\pm.026$ \\
+\SIGReg{} $\gamma_0{=}0.05$ ($\lambda{\approx}.00015$) & 3 & $6.2\pm4.7$ & $3.36\pm2.80$ & $.051$ & $+.071\pm.081$ & $+.216\pm.042$ & $+.213\pm.085$ & $.808\pm.047$ & $+.306\pm.019$ & $+.255\pm.028$ \\
+\SIGReg{} $\gamma_0{=}0.30^*$ ($\lambda{\approx}.00091$) & 3 & $14.3\pm6.6$ & $342.6\pm578.9$ & $.366$ & $+.034\pm.114$ & $+.198\pm.090$ & $+.182\pm.104$ & $.775\pm.117$ & $+.300\pm.042$ & $+.258\pm.060$ \\
+\SIGReg{} $\lambda{=}0.05$ ($\gamma_0{\approx}16$) & 3 & $60.2\pm0.3$ & $7.96\pm0.03$ & $.002$ & $-.012\pm.025$ & $\mathbf{+.150\pm.004}$ & $\mathbf{+.105\pm.005}$ & $\mathbf{.738\pm.016}$ & $+.308\pm.001$ & $+.243\pm.003$ \\
 \bottomrule
 \end{tabular}%
 }
 \end{table}
 
-\subsection{The Three-Regime Law and the Skip-Connection Masking Trap}
-Figure~\ref{fig:three_regime} and Table~\ref{tab:confirmatory_stability} confirm all three regimes on the untouched test split:
+\subsection{Observed Regularization Regimes and Rank--Accessibility Divergence}
+Figure~\ref{fig:three_regime} and Table~\ref{tab:confirmatory_stability} reveal three distinct empirical regimes within the investigated crypto configurations:
 \begin{itemize}
-  \item \textbf{Sub-critical backfiring:} Under learned \texttt{ou\_gmm}, weak \PolarReg{} 3/2 ($\gamma_0 = 0.05$) collapses to $\reff = 3.0 \pm 0.6$---more than $4\times$ below \NoReg{} ($12.8 \pm 3.5$)---dragging frozen-probe RV $R^2$ from $+0.237 \to +0.139$, Spread $R^2$ from $+0.234 \to +0.111$, and AUROC from $0.830 \to 0.715$. Weak \SIGReg{} ($\gamma_0 = 0.05$) likewise drops below \NoReg{} ($6.2 \pm 4.7$), collapsing rank on Seeds 13 and 29 ($2.89$ and $4.01$ \emph{without} mean shift, $\etamu \le 0.029$) and collapsing norm toward the origin on Seed 47 ($\|z\| = 0.19$).
-  \item \textbf{Isotropic noise-washing trap:} Uncalibrated \SIGReg{} ($\lambda = 0.05$, $\gamma_0 = 16.0$) drives embeddings to near-maximal rank ($60.2 \pm 0.3$, $\etamu = 0.002$) yet \emph{obliterates} latent predictive accessibility: its frozen-$z_t$ linear probes ($+0.150$ RV $R^2$, $+0.105$ Spread $R^2$, $0.738$ AUROC) are dramatically worse than \NoReg{} and statistically indistinguishable from rank-$3.0$ collapsed \PolarReg{} ($+0.139 / +0.111 / 0.715$). Crucially, Figure~\ref{fig:three_regime}b shows why this trap goes unnoticed in standard end-to-end evaluation: the causal HAR skip connection rescues end-to-end Spread $R^2$ to $+0.243$ (hiding a $-0.138$ latent deficit). Evaluating frozen-$z_t$ probes without skip connections is therefore indispensable for auditing JEPA representations.
-  \item \textbf{Non-isotropic sweet spot:} Both \texttt{polar\_naive} ($\lambda = 0.05$) and front-loaded \textsc{High}$\to$\textsc{Low} \PolarReg{} 3/2 achieve high rank ($51.6$ and $48.3$), minimal mean-energy lock-in ($\etamu \le 0.029$), and the strongest frozen-$z_t$ probes ($+0.309 / +0.321$ and $+0.267 / +0.281$, AUROC $0.867$ and $0.852$). Notably, the two winners present a clear geometric trade-off: \texttt{polar\_naive} maximizes linear probe accuracy, whereas its radial scale drifts across seeds ($2.82 \pm 1.77$, spanning $0.94$ to $4.45$); \textsc{High}$\to$\textsc{Low} \PolarReg{} 3/2 pins latent norm tightly to the theoretical $\sqrt{64} = 8$ shell ($7.85 \pm 0.12$) and maintains strictly positive stress--norm Spearman correlation across $3/3$ seeds ($+0.053, +0.066, +0.109$ on test; $+0.118, +0.151, +0.147$ on validation).
+  \item \textbf{Sub-critical backfiring:} Under learned \texttt{ou\_gmm}, weak \PolarReg{} 3/2 ($\gamma_0 = 0.05$) collapses to $\reff = 3.0 \pm 0.6$---more than $4.2\times$ below \NoReg{} ($12.8 \pm 3.5$)---reducing frozen-probe RV $R^2$ from $+0.237 \to +0.139$, Spread $R^2$ from $+0.234 \to +0.111$, and AUROC from $0.830 \to 0.715$. Weak \SIGReg{} ($\gamma_0 = 0.05$) likewise falls below \NoReg{} ($6.2 \pm 4.7$), collapsing rank on Seeds 13 and 29 ($2.96$ and $4.02$ with low mean energy $\etamu \le 0.017$) and shrinking norm toward zero on Seed 47 ($\|z\| = 0.19$).
+  \item \textbf{High effective rank with reduced linear accessibility (``noise-washing''):} Uncalibrated \SIGReg{} ($\lambda = 0.05$, $\gamma_0 \approx 16.0$) achieves near-maximal rank ($60.2 \pm 0.3$, $\etamu = 0.002$) yet substantially reduced linear probe performance on the evaluated liquidity targets ($+0.150$ RV $R^2$, $+0.105$ Spread $R^2$, $0.738$ AUROC), comparable to rank-$3.0$ collapsed \PolarReg{} ($+0.139 / +0.111 / 0.715$) and far below \NoReg{}. We refer to this high-rank, low-probe regime operationally as \emph{noise-washing}, noting carefully that linear probes do not rule out nonlinearly encoded or non-liquidity task information in $z_t$. Figure~\ref{fig:three_regime}b further shows a $-0.12$ to $-0.14$ gap between full-head Spread $R^2$ ($+0.243$ for \SIGReg{} $\lambda = 0.05$) and frozen-probe Spread $R^2$ ($+0.105$). While this discrepancy is consistent with the causal HAR skip connection compensating for degraded latent linear accessibility, isolating the skip connection's unique causal share would require a matched no-skip architectural ablation.
+  \item \textbf{High-rank, high-probe non-isotropic regime:} Both \texttt{polar\_naive} ($\lambda = 0.05$) and front-loaded \textsc{High}$\to$\textsc{Low} \PolarReg{} 3/2 achieve high rank ($51.6$ and $48.3$), low mean-energy lock-in ($\etamu \le 0.029$), and the strongest frozen-$z_t$ linear probes ($+0.309 / +0.321$ and $+0.267 / +0.281$, AUROC $0.867$ and $0.852$). The two exhibit a clear trade-off: \texttt{polar\_naive} maximizes linear probe $R^2$ while its latent norm drifts across seeds ($2.82 \pm 1.77$, spanning $0.94$ to $4.45$), whereas \textsc{High}$\to$\textsc{Low} \PolarReg{} 3/2 tightly pins norm near $\sqrt{64} = 8$ ($7.85 \pm 0.12$) and maintains positive stress--norm Spearman correlation across all 3 seeds ($+0.053, +0.066, +0.109$ on test).
 \end{itemize}
 
-\subsection{Warmup-Neutralized Equal-Exposure Path Dependence}
-To test whether order dependence survives at full 9.74M-parameter scale without any learning-rate or EMA warmup confound, we pair \textsc{High}$\to$\textsc{Low} ($\gamma_0 = 1.50$ on steps $[0, 300)$, then $0.02$ on $[300, 600)$) against \textsc{Low}$\to$\textsc{High} ($0.02$ on $[0, 300)$, then $1.50$ on $[300, 600)$), followed by $3{,}150$ identical common steps at $\gamma_0 = 0.25$. Both branches hold learning rate constant across $[0, 600)$ and disable EMA warmup, guaranteeing machine-identical nominal exposure $\sum \lambda_t$ \emph{and} LR-weighted exposure $\sum \eta_t \lambda_t$ (ratio $1.000000\times$ audited on all 3 seeds; Appendix~\ref{app:per_seed}).
+\paragraph{Why $\gamma_0$ alone is not a sufficient statistic across regularizer families.}
+Comparing \texttt{polar\_naive} ($\gamma_0 \approx 10.04$, strong frozen probes $+0.321$) against \SIGReg{} ($\gamma_0 \approx 15.97$, weak frozen probes $+0.105$) demonstrates that step-0 gradient magnitude alone cannot predict final representation quality across regularizer families. Two factors separate them in our logs: (i)~\emph{target geometry}, as \SIGReg{} enforces radial--angular independence while \texttt{polar\_naive} decouples radial and angular marginals \citep{das2026polarreg}; and (ii)~\emph{gradient trajectory dynamics}, as our logged gradient probes show \texttt{polar\_naive}'s realized $\gamma_t$ rapidly self-attenuating from $8.67$--$11.22$ at step~0 to $1.02$--$1.41$ by step~24, $0.54$--$0.58$ by step~100, and $0.065$--$0.090$ by step~3{,}749 (closely tracking \textsc{High}$\to$\textsc{Low}'s steady-state realized $\gamma_t \approx 0.044$--$0.050$).
+
+\subsection{Finite-Time Path Dependence under Matched Exposure}
+\label{sec:order}
+To test regularization ordering at full 9.74M-parameter scale without learning-rate or EMA warmup confounds, we pair \textsc{High}$\to$\textsc{Low} ($\gamma_0$-calibrated $1.50$ on steps $[0, 300)$, then $0.02$ on $[300, 600)$) against \textsc{Low}$\to$\textsc{High} ($0.02$ on $[0, 300)$, then $1.50$ on $[300, 600)$), followed by $3{,}150$ common trailing steps at $\gamma_0$-calibrated $0.25$. Both branches start from identical weights, identical initial optimizer and EMA states, and identical minibatch streams, hold LR constant at $3\times 10^{-4}$ across $[0, 600)$, and disable EMA warmup ($\text{decay} = 0.996$ from step~0). This matches nominal cumulative exposure $\sum_t \lambda_t$ and LR-weighted exposure $\sum_t \eta_t \lambda_t$ to machine precision on every seed (Appendix~\ref{app:per_seed}). Naturally, once the two schedules differ at step~0, their realized gradients, gradient directions, AdamW moment trajectories, EMA states, and representation-space pressures diverge; the experiment tests whether \emph{schedule ordering alone} induces lasting divergence despite matched nominal and LR-weighted exposure and $3{,}150$ common trailing steps.
 
 \begin{figure}[t]
   \centering
   \includegraphics[width=\textwidth]{figures/fig2_order_hysteresis_real.pdf}
-  \caption{\textbf{Warmup-neutralized equal-exposure path dependence on real 9.74M-parameter Crypto \NAVL{} ($3/3$ seeds $\{13,29,47\}$).}
-  Both schedules share identical initial weights, batch streams, constant LR/EMA on $[0, 600)$, $3{,}150$ common trailing steps, and $1.000000\times$ identical $\sum\lambda_t$ and $\sum\eta_t\lambda_t$.
-  \textbf{(a)} Validation rank trajectories: delaying strong \PolarReg{} allows early collapse, and turning on $\gamma_0 = 1.50$ at step~300 amplifies the already-collapsed cone (dipping to rank $2.17$).
-  \textbf{(b)} Causal sequence: $\lambda_{\min}(\Sigma_{\mathrm{OU}})$ crashes to $0.007$ by step~75 on \textsc{Low}$\to$\textsc{High}, preceding rank collapse, whereas \textsc{High}$\to$\textsc{Low} keeps $\lambda_{\min} \ge 0.12$.
-  \textbf{(c)} Confirmatory test impact ($4{,}096$ windows): \textsc{High}$\to$\textsc{Low} beats \textsc{Low}$\to$\textsc{High} on $3/3$ seeds with zero overlap across frozen probes and full Spread $R^2$.}
+  \caption{\textbf{Finite-time path dependence under matched nominal and LR-weighted exposure on 9.74M-parameter Crypto \NAVL{} (3 seeds $\{13,29,47\}$).}
+  Both branches share initial weights, initial optimizer/EMA states, minibatch streams, constant LR and EMA over $[0, 600)$, $3{,}150$ common trailing steps, and machine-identical $\sum\lambda_t$ and $\sum\eta_t\lambda_t$.
+  \textbf{(a)}~Validation rank trajectories: delaying strong \PolarReg{} allows early collapse, and increasing $\lambda$ at step~300 further depresses validation rank to $2.15$--$2.19$ across seeds before slow partial recovery.
+  \textbf{(b)}~Early OU covariance trajectories: $\lambda_{\min}(\Sigma_{\mathrm{OU}})$ drops to $0.0018$--$0.0076$ across steps~75--300 on \textsc{Low}$\to$\textsc{High}, versus $\ge 0.105$ on \textsc{High}$\to$\textsc{Low}.
+  \textbf{(c)}~Held-out test scores ($4{,}096$ windows): \textsc{High}$\to$\textsc{Low} separates above \textsc{Low}$\to$\textsc{High} on all 3 seeds across frozen probes and full Spread $R^2$.}
   \label{fig:order_hyst}
 \end{figure}
 
-Figure~\ref{fig:order_hyst} reveals the exact physical mechanism in real time:
+Figure~\ref{fig:order_hyst} shows three consistent features across all 3 seeds:
 \begin{enumerate}
-  \item \textbf{Covariance collapses first (steps 0--100):} Under \textsc{Low}$\to$\textsc{High}, the minimum OU covariance eigenvalue $\lambda_{\min}(\Sigma_{\mathrm{OU}})$ plunges to $0.0076$ by step~75 ($16\times$ below \textsc{High}$\to$\textsc{Low}'s minimum $0.123$) while mean-energy lock-in reaches $\etamu = 99.3\%$.
-  \item \textbf{Late regularization backfires on the collapsed cone (steps 300--500):} Exactly as anticipated by Proposition~\ref{prop:subspace}, activating $\gamma_0 = 1.50$ at step~300 inflates vector radius ($3.03 \to 8.38$) primarily along the surviving collapsed directions, driving validation rank \emph{further down} from $12.95$ to $2.17$.
-  \item \textbf{Persistent $3/3$ zero-overlap test separation:} Even after $3{,}150$ identical common steps, confirmatory test separation holds on every seed with zero overlap: $\reff = 48.3 \pm 4.1$ vs.\ $18.1 \pm 5.3$ ($+30.2$), Probe RV $R^2 = +0.267 \pm 0.007$ vs.\ $+0.182 \pm 0.034$, Probe Spread $R^2 = +0.281 \pm 0.010$ vs.\ $+0.139 \pm 0.025$ ($2.02\times$), Probe AUROC $= 0.852 \pm 0.007$ vs.\ $0.762 \pm 0.024$, and Full Spread $R^2 = +0.308 \pm 0.002$ vs.\ $+0.263 \pm 0.009$.
+  \item \textbf{Early covariance contraction (steps 0--300):} On \textsc{Low}$\to$\textsc{High}, $\lambda_{\min}(\Sigma_{\mathrm{OU}})$ drops to $0.0018$--$0.0076$ between steps~75 and~300 (versus a minimum of $0.105$--$0.123$ at step~50 on \textsc{High}$\to$\textsc{Low}), accompanied by rapid mean-energy concentration ($\etamu > 0.98$).
+  \item \textbf{Late regularization dip (steps 300--500):} Turning on the $\gamma_0$-calibrated $1.50$ stage at step~300 expands embedding radius ($3.0 \to 8.4$) while driving validation rank down to $2.15$--$2.19$ across all 3 seeds (versus $\ge 21.07$ throughout training on \textsc{High}$\to$\textsc{Low}), consistent with the geometric mechanism of Proposition~\ref{prop:subspace}.
+  \item \textbf{Persistent separation after $3{,}150$ common trailing updates:} On the held-out test split, every seed of \textsc{High}$\to$\textsc{Low} exceeds every seed of \textsc{Low}$\to$\textsc{High}: $\reff = 48.3 \pm 4.1$ vs.\ $18.1 \pm 5.3$ ($+30.2$), Probe RV $R^2 = +0.267 \pm 0.007$ vs.\ $+0.182 \pm 0.034$, Probe Spread $R^2 = +0.281 \pm 0.010$ vs.\ $+0.139 \pm 0.025$ ($2.03\times$), Probe AUROC $= 0.852 \pm 0.007$ vs.\ $0.762 \pm 0.024$, and Full Spread $R^2 = +0.308 \pm 0.002$ vs.\ $+0.263 \pm 0.009$. Because \textsc{Low}$\to$\textsc{High} trends slowly upward during the common tail, we describe this strictly as persistent \emph{finite-time path dependence} rather than asymptotic irreversibility.
 \end{enumerate}
 
-\subsection{Learned vs.\ Frozen Covariance and Scale-Transfer Nuances}
-Figure~\ref{fig:cov_mech} places our synthetic covariance control side-by-side with its 3-seed transfer to the real 9.74M-parameter crypto model. Freezing the step-0 router-weighted OU covariance (\texttt{ou\_fixed\_cov}) completely eliminates catastrophic collapse under weak \PolarReg{} 3/2 ($\gamma_0 = 0.05$) on $3/3$ seeds with zero overlap:
+\subsection{Learned vs.\ Frozen Covariance Intervention and Transfer Scope}
+\label{sec:cov}
+Figure~\ref{fig:cov_mech} compares the synthetic covariance control against its 3-seed transfer on 9.74M-parameter crypto \NAVL{}. Replacing learned \texttt{ou\_gmm} with the frozen step-0 temporal OU covariance control (\texttt{ou\_fixed\_cov}) at matched $\gamma_0 = 0.05$ eliminates catastrophic rank collapse across all 3 seeds without overlap:
 \begin{itemize}
-  \item Effective rank rises $7.3\times$: $3.0 \pm 0.6 \to \mathbf{21.8 \pm 1.6}$ ($[2.46, 3.73]$ vs.\ $[19.94, 22.98]$);
-  \item Frozen-probe RV $R^2$ jumps $+11.6$ pp ($+0.139 \pm 0.006 \to \mathbf{+0.255 \pm 0.008}$);
+  \item Effective rank rises $7.2\times$, from $3.02 \pm 0.65$ to $\mathbf{21.76 \pm 1.61}$ across the three seeds ($2.46$, $2.86$, $3.73$ vs.\ $19.94$, $22.35$, $22.98$);
+  \item Frozen-probe RV $R^2$ rises $+11.6$ pp, from $+0.139 \pm 0.006$ to $\mathbf{+0.255 \pm 0.008}$;
   \item Frozen-probe Spread $R^2$ increases $2.35\times$ ($+0.111 \pm 0.006 \to \mathbf{+0.261 \pm 0.013}$);
-  \item Frozen-probe AUROC jumps $+13.3$ pp ($0.715 \pm 0.013 \to \mathbf{0.848 \pm 0.008}$), and Full Spread $R^2$ rises from $+0.236 \to +0.277$.
+  \item Frozen-probe AUROC rises $+13.4$ pp ($0.715 \pm 0.013 \to \mathbf{0.848 \pm 0.008}$), and Full Spread $R^2$ rises from $+0.236 \to +0.277$.
 \end{itemize}
 
 \begin{figure}[t]
   \centering
   \includegraphics[width=\textwidth]{figures/fig3_covariance_mechanism.pdf}
-  \caption{\textbf{Learned temporal covariance amplifies weak-regularization backfiring across both synthetic and real 9.74M-parameter world models.}
-  \textbf{(a)} CPU synthetic controls (520 runs, 5 AR(1) series, $\gamma_0 = 0.05$): freezing temporal OU covariance reverses \PolarReg{}'s rank effect from negative to strongly positive ($5/5$ series) with both 4 experts and 1 expert.
-  \textbf{(b)} Real 9.74M-parameter crypto confirmatory test ($3/3$ seeds, zero overlap): \texttt{ou\_fixed\_cov} rescues weak \PolarReg{} 3/2 by $7.3\times$ in rank ($3.0 \to 21.8$) and $2.35\times$ in frozen-probe Spread $R^2$ ($+0.111 \to +0.261$).}
+  \caption{\textbf{Replacing learned OU covariance with a frozen step-0 temporal covariance mitigates weak-\PolarReg{} collapse in both synthetic and real-market models.}
+  \textbf{(a)}~CPU synthetic controls (520 runs, 5 AR(1) series, $\gamma_0 = 0.05$): \texttt{ou\_fixed\_cov} reverses \PolarReg{}'s rank effect from negative to positive ($5/5$ series) with both 4 experts and 1 expert.
+  \textbf{(b)}~Real 9.74M-parameter crypto test transfer (3 seeds): \texttt{ou\_fixed\_cov} raises weak \PolarReg{} 3/2 rank $7.2\times$ ($3.02 \to 21.76$) and frozen-probe Spread $R^2$ $2.35\times$ ($+0.111 \to +0.261$).}
   \label{fig:cov_mech}
 \end{figure}
 
-\paragraph{Honest transfer nuances from synthetic MLP to 9.74M Fin-JEPA.}
-Two subtle differences between the pure synthetic MLP and the multimodal financial model merit transparent reporting. First, whereas weak \PolarReg{} 3/2 exceeded \NoReg{} under \texttt{ou\_fixed\_cov} and \texttt{mse} on the synthetic MLP, on the real multimodal model (which includes $\mathcal{L}_{\mathrm{aux}}$ surface and liquidity gradients) \PolarReg{} 3/2 ($\gamma_0 = 0.05$) under \texttt{ou\_fixed\_cov} ($21.8$) and \texttt{mse} ($22.3$) sits slightly below \NoReg{} ($28.4$ and $27.3$); thus learned \texttt{ou\_gmm} amplifies a mild depression into catastrophic rank-$3.0$ collapse. Second, last-layer-only initial norm scaling ($\|z_0\| = 8.0$, Seed 13) delivered full rank rescue on the synthetic MLP ($5.2 \to 54.1$), but only partial rank rescue on the real model ($2.9 \to 14.5$) because \texttt{ou\_gmm} still shrinks $\lambda_{\min}(\Sigma_{\mathrm{OU}})$ early in training; nevertheless, static scaling still doubled frozen-probe accuracy ($+0.158/+0.140 \to +0.259/+0.247$, AUROC $0.854$). Active front-loading (\textsc{High}$\to$\textsc{Low}) is therefore strictly more reliable than static rescaling alone at scale.
+\paragraph{Precise causal scope and transfer nuances.}
+This intervention establishes the causal effect of replacing the full learned state-dependent covariance system with the step-0 frozen-covariance control under our $\gamma_0 = 0.05$ calibration protocol (which sets $\lambda = 0.0184$ under \texttt{ou\_gmm} versus $\lambda = 0.00118$ under \texttt{ou\_fixed\_cov} due to the $15.6\times$ step-0 transition-gradient difference; Table~\ref{tab:step0_calib}). Because freezing $\Sigma_{i,e}$ jointly removes covariance adaptation, state dependence, covariance-side pole gradients, and expert-specific temporal covariances, we do not claim that $\lambda_{\min}(\Sigma_{\mathrm{OU}})$ contraction is proven to be the unique causal mediator; early temporal precedence (Figure~\ref{fig:order_hyst}b) and the fixed-covariance intervention together support a mechanistic hypothesis whose finer sub-term mediation remains open. Two transfer nuances from the synthetic MLP also merit emphasis: (i)~on the multimodal crypto model (where auxiliary surface and liquidity losses are active), weak \PolarReg{} 3/2 ($\gamma_0 = 0.05$) under \texttt{ou\_fixed\_cov} ($21.8$) and \texttt{mse} ($22.3$) sits slightly below \NoReg{} ($28.4$ and $27.3$), so learned \texttt{ou\_gmm} amplifies a mild rank depression into severe rank-$3.0$ collapse; and (ii)~last-layer-only initial norm scaling ($\|z_0\| = 8.0$, Seed~13) achieved full rank rescue on the synthetic MLP ($5.2 \to 54.1$), but only partial rank rescue on crypto ($2.9 \to 14.5$ vs.\ matched Seed-13 \PolarReg{} 1/1), though it still lifted frozen-probe accuracy strongly ($+0.131/+0.100 \to +0.259/+0.247$, AUROC $0.711 \to 0.854$). Active front-loading (\textsc{High}$\to$\textsc{Low}) achieved substantially higher rank ($48.3$) and probe Spread $R^2$ ($+0.281$) than static norm rescaling alone.
 
-\subsection{\SIGReg{} Instability Spectrum and Cross-Market Batch-Size Law (\texttt{SPY+QQQ})}
-Can tuning \SIGReg{}'s gradient ratio $\gamma_0$ match front-loaded \PolarReg{}? Table~\ref{tab:confirmatory_stability} and Figure~\ref{fig:sigreg_cross} reveal a striking failure mode predicted directly by Proposition~\ref{prop:tail}. At matched moderate calibration $\gamma_0 = 0.30$ ($\lambda \approx 0.00095$), \SIGReg{} recovers cleanly on Seed~13 ($\reff = 21.2$, $\|z\| = 8.36$, Probe RV/Spd $+0.266/+0.263$) and partially on Seed~29 ($\reff = 13.8$, $+0.233/+0.218$), but on \textbf{Seed~47} it undergoes a \textbf{catastrophic runaway mean explosion}: $\|z\| = 1{,}011.14$, $\etamu = 1.000$, innovation rank $3.55$, Probe RV $R^2 = +0.096$, Probe Spread $R^2 = +0.064$, Probe AUROC $= 0.641$, and $\rho_{\mathrm{stress}} = -0.096$. Once early OU updates push $\mu$ past a few standard deviations, \SIGReg{}'s Epps--Pulley restoring gradient decays as $|s|e^{-s^2/4} \to 0$ (Figure~\ref{fig:sigreg_cross}a), offering zero containment; on the exact same Seed~47, \textsc{High}$\to$\textsc{Low} \PolarReg{} 3/2's unbounded linear radial pull held $\|z\| = 7.83$, $\reff = 52.42$, and Probe Spread $R^2 = +0.290$.
+\subsection{\SIGReg{} Runaway Instability and Cross-Market Evidence (\texttt{SPY+QQQ})}
+\label{sec:sigreg_cross}
+At moderate calibrated $\gamma_0 = 0.30$ (3-seed mean $\lambda \approx 0.00091$, spanning $0.00079$--$0.00098$ across seeds), \SIGReg{} recovers partially on Seed~13 ($\reff = 21.2$, $\|z\| = 8.36$, Probe RV/Spd $+0.266/+0.263$) and Seed~29 ($\reff = 13.8$, $+0.233/+0.218$), but on \textbf{Seed~47} experiences a large runaway mean shift: $\|z\| = 1{,}011.14$, $\etamu = 1.000$, innovation rank $3.54$, Probe RV $R^2 = +0.096$, Probe Spread $R^2 = +0.064$, and Probe AUROC $= 0.641$. While a single runaway seed out of three cannot uniquely prove the trigger mechanism, this empirical observation is directly consistent with Theorem~\ref{thm:sigreg} (Figure~\ref{fig:sigreg_cross}a--b): unlike \PolarReg{}'s unbounded linear radial restoring lower bound (Proposition~\ref{prop:polar_radial}, which held Seed~47 \textsc{High}$\to$\textsc{Low} at $\|z\| = 7.83$, $\reff = 52.42$, Probe Spread $R^2 = +0.290$), implemented 17-knot \SIGReg{} has a uniformly bounded mean-shift gradient ($\le 1.864 B$) whose expected $d = 64$ radial restoring component decays as $O(R^{-31.5})$ and is dominated by zero-mean 256-slice oscillations beyond $R \approx 40$.
 
 \begin{figure}[t]
   \centering
   \includegraphics[width=\textwidth]{figures/fig4_sigreg_failure_modes.pdf}
-  \caption{\textbf{Analytical tail-gradient failure of \SIGReg{} and cross-market batch-size scaling.}
-  \textbf{(a)} Normalized restoring gradient versus mean-shift displacement $|s|$ (Proposition~\ref{prop:tail}): \SIGReg{}'s Epps--Pulley pull vanishes super-exponentially, allowing Seed~47 ($\gamma_0 = 0.30$) to escape to $\|z\| = 1{,}011$, whereas \PolarReg{}'s linear radial pull pins $\|z\| = 7.85 \pm 0.12$ across $3/3$ seeds.
-  \textbf{(b)} Cross-market batch-size scaling (Remark~\ref{rem:batch}): holding nominal $\lambda = 0.05$ fixed across crypto ($B = 1024$) and U.S.\ equities \texttt{SPY+QQQ} ($B = 256$) reduces \SIGReg{} pressure by $4\times$, shifting it out of crypto's noise-washing trap (rank $60.2$, probe $+0.150$) directly into the equities sweet spot (rank $42.2$, RV $R^2 = +0.285$), while uncalibrated \PolarReg{} 1/1 remains sub-critical on both markets.}
+  \caption{\textbf{Analytical vs.\ discrete 17-knot \SIGReg{} geometry and cross-market evidence (zero additional model training for panels a--b).}
+  \textbf{(a)}~Fixed-slice per-sample gradient (Theorem~\ref{thm:sigreg}): ideal continuous $F_\infty(s) = \sqrt{\pi} s e^{-s^2/4}$ decays to zero, whereas the implemented 17-knot trapezoidal quadrature ($\Delta t = 0.625$) is periodic ($T_s \approx 10.05$), uniformly bounded ($\pm C_{\mathrm{quad}} = \pm 1.864$), and sign-reversed on $(5.03, 10.05)$.
+  \textbf{(b)}~Exact $d = 64$ spherical-average per-sample \SIGReg{} radial pull $\frac{1}{B}\E_v\langle\hat{\mu}, \nabla_\mu\mathcal{L}_{\mathrm{SIG}}^{\mathrm{quad}}\rangle$ (Eq.~\eqref{eq:sig_bessel}, decaying as $R^{-31.5}$) with 256-slice $\pm 1\,\mathrm{SE}$ band versus batch-averaged \PolarReg{} radial lower bounds $\langle\hat{\mu}, \nabla_\mu\mathcal{L}_{\mathrm{Polar}}\rangle \ge \frac{2}{d}(R - \eta_r\sqrt{d})$ (Proposition~\ref{prop:polar_radial}; both quantities are $B$-independent).
+  \textbf{(c)}~Cross-market evidence at fixed nominal $\lambda = 0.05$: Crypto ($B=1024$, multimodal, $3{,}750$ steps, frozen-probe RV $R^2$) vs.\ U.S.\ Equities \texttt{SPY+QQQ} ($B=512$, \texttt{micro\_only}, $1{,}000$ steps, full-head RV $R^2$).}
   \label{fig:sigreg_cross}
 \end{figure}
 
 \begin{table}[t]
 \centering
-\caption{\textbf{Independent cross-market replication on U.S.\ Equities (\texttt{SPY+QQQ}, \texttt{XNAS.ITCH} RTH microstructure, 3 seeds $\{13, 29, 47\}$, batch size $B=256$, nominal $\lambda = 0.05$, $1{,}306$ purged test origins).} Consistent with Remark~\ref{rem:batch}, the $4\times$ smaller batch size moves \SIGReg{} into the healthy intermediate regime while \PolarReg{} 1/1 remains sub-critical below \NoReg{}.}
+\caption{\textbf{Separate cross-market U.S.\ equities liquidity study (\texttt{SPY+QQQ}, \texttt{XNAS.ITCH} RTH microstructure, 9 models = 3 regularizers $\times$ 3 seeds $\{13, 29, 47\}$, \texttt{micro\_only}, $\mathbf{B = 512}$, $1{,}000$ steps, validation-selected \texttt{best.pt}, nominal $\lambda = 0.05$, $1{,}306$ test origins).} Values are 3-seed means $\pm$ sample SDs on the full liquidity head (no frozen-$z_t$ probe or step-0 $\gamma_0$ measurement was run in this script).}
 \label{tab:equities}
 \footnotesize
-\setlength{\tabcolsep}{4.0pt}
+\setlength{\tabcolsep}{3.4pt}
 \resizebox{\textwidth}{!}{%
-\begin{tabular}{@{}lrrrrrrr@{}}
+\begin{tabular}{@{}lrrrrrrrr@{}}
 \toprule
-Method ($\lambda{=}0.05$, $B{=}256$) & $\reff$ & Innov.\ Rank & $\|z\|$ & $\etamu$ & Test MSE & RV $R^2$ & Spread $R^2$ \\
+Method ($\lambda{=}0.05$, $B{=}512$) & $\reff$ & Innov.\ Rank & $\|z\|$ & $\etamu$ & Test MSE & RV $R^2$ & Spread $R^2$ & Tail AUROC \\
 \midrule
-\SIGReg{} & $\mathbf{42.19 \pm 0.52}$ & $\mathbf{41.39 \pm 0.40}$ & $8.10 \pm 0.22$ & $0.018$ & $\mathbf{0.0882 \pm 0.0009}$ & $\mathbf{+0.285 \pm 0.008}$ & $\mathbf{+0.084 \pm 0.006}$ \\
-\PolarReg{} 1/1 (sub-critical) & $21.72 \pm 5.60$ & $29.07 \pm 6.81$ & $1.32 \pm 0.16$ & $0.998$ & $0.0986 \pm 0.0019$ & $+0.181 \pm 0.019$ & $+0.062 \pm 0.002$ \\
-\NoReg{} & $32.22 \pm 7.27$ & $36.95 \pm 6.48$ & $2.35 \pm 0.21$ & $1.000$ & $0.1032 \pm 0.0008$ & $+0.134 \pm 0.009$ & $+0.054 \pm 0.002$ \\
+\SIGReg{} & $\mathbf{42.19 \pm 0.52}$ & $\mathbf{41.39 \pm 0.40}$ & $8.10 \pm 0.22$ & $0.018$ & $\mathbf{0.0882 \pm 0.0009}$ & $\mathbf{+0.285 \pm 0.008}$ & $\mathbf{+0.084 \pm 0.006}$ & $0.766 \pm 0.009$ \\
+\PolarReg{} 1/1 & $21.72 \pm 5.60$ & $29.07 \pm 6.81$ & $1.32 \pm 0.16$ & $0.998$ & $0.0986 \pm 0.0019$ & $+0.181 \pm 0.019$ & $+0.062 \pm 0.002$ & $\mathbf{0.780 \pm 0.003}$ \\
+\NoReg{} & $32.22 \pm 7.27$ & $36.95 \pm 6.48$ & $2.35 \pm 0.21$ & $1.000$ & $0.1032 \pm 0.0008$ & $+0.134 \pm 0.009$ & $+0.054 \pm 0.002$ & $0.767 \pm 0.006$ \\
 \bottomrule
 \end{tabular}%
 }
 \end{table}
 
-Finally, Table~\ref{tab:equities} and Figure~\ref{fig:sigreg_cross}b show how Remark~\ref{rem:batch} unifies both real markets without a single ad-hoc parameter. On U.S.\ equities (\texttt{SPY+QQQ}, $B=256$), uncalibrated \PolarReg{} 1/1 ($\lambda = 0.05$) again backfires into the sub-critical regime: its rank drops \emph{below} \NoReg{} ($21.72$ vs.\ $32.22$), its norm shrinks below \NoReg{} ($1.32$ vs.\ $2.35$), and $\etamu = 99.8\%$. Meanwhile, because \SIGReg{} scales linearly in $B$, the $4\times$ smaller batch size automatically reduces \SIGReg{}'s effective strength from crypto's over-regularized $\gamma_0 = 16$ into the healthy intermediate regime, yielding rank $42.19 \pm 0.52$, $\etamu = 1.8\%$, and the top equities test scores ($\RV\ R^2 = +0.285$, $\text{Spread } R^2 = +0.084$, $\text{MSE} = 0.0882$). Thus both asset classes obey the exact same scale-calibration law.
+\paragraph{Batch-size sensitivity and cross-market evidence (Table~\ref{tab:equities} and Figure~\ref{fig:sigreg_cross}c).}
+On the separate 9-model U.S.\ equities study (\texttt{SPY+QQQ}, \texttt{micro\_only}, $B = 512$, $1{,}000$ steps, validation-selected checkpoints), nominal $\lambda = 0.05$ \PolarReg{} 1/1 again exhibits sub-critical rank backfiring relative to \NoReg{}: effective rank drops below \NoReg{} ($21.72 \pm 5.60$ vs.\ $32.22 \pm 7.27$), latent norm shrinks ($1.32$ vs.\ $2.35$), and $\etamu = 0.998$ (though it still edges \NoReg{} on end-to-end MSE, RV $R^2$, and Tail AUROC $0.780$). Conversely, \SIGReg{} at $\lambda = 0.05$ avoids crypto's extreme rank-$60.2$ saturation, attaining $\reff = 42.19 \pm 0.52$, $\etamu = 0.018$, and the lowest test MSE ($0.0882$) and highest RV/Spread $R^2$ ($+0.285 / +0.084$). While the $2\times$ smaller batch size ($B = 512$ vs.\ $1024$) acts in the exact direction predicted by Proposition~\ref{prop:batch}, we emphasize that crypto and equities differ simultaneously in asset class, modality (\texttt{multimodal} vs.\ \texttt{micro\_only}), dataset size ($235{,}910$ vs.\ $9{,}656$ origins), step budget ($3{,}750$ vs.\ $1{,}000$), checkpoint rule (final vs.\ validation-best), and auxiliary surface loss weight ($0.25$ vs.\ $0.0$), and $\gamma_0$ was not measured directly on equities. Accordingly, Table~\ref{tab:equities} provides cross-market empirical evidence consistent with sub-critical \PolarReg{} backfiring and batch-size sensitivity, rather than a controlled causal isolation of batch size alone.
 
 \subsection{Financial World-Model Benchmark vs.\ Supervised DL and Classical Baselines}
 \label{sec:financial}
 
-Table~\ref{tab:financial_bench} and Figure~\ref{fig:pareto} place our stabilized JEPA models against all 11 supervised deep-learning, architectural-ablation, econometric, quantitative, and tabular baselines evaluated on the exact same $4{,}096$ confirmatory test windows.
+Table~\ref{tab:financial_bench} and Figure~\ref{fig:pareto} compare our stabilized JEPA configurations against 11 supervised deep-learning, architectural-ablation, econometric, quantitative, and tabular baselines on the same $4{,}096$ held-out crypto test windows. All paired moving-block bootstrap p-values condition on the single pre-specified primary checkpoint \textsc{High}$\to$\textsc{Low} Seed~29 (IV RMSE $9.970\%$) against each comparator (48 comparators per metric family).
 
 \begin{table}[t]
 \centering
-\caption{\textbf{Full confirmatory crypto benchmark ($4{,}096$ untouched test windows, 10{,}000-replicate C++20 block bootstrap vs.\ primary \textsc{High}$\to$\textsc{Low} Seed~29).} $\dagger$ denotes $\pH = 0.0048$ (Holm--Bonferroni) on overall IV squared error. Hard \texttt{eSSVI} JEPAs achieve exact $0.00\%$ static arbitrage while outperforming every econometric, quantitative, tabular, and arbitrage-free deep baseline on 2D surface forecasting and crushing identical supervised backbones on liquidity.}
+\caption{\textbf{Full held-out crypto financial benchmark ($4{,}096$ test windows).} Paired 10{,}000-replicate C++20 moving-block bootstrap with per-metric Holm--Bonferroni correction tests each comparator against the single primary checkpoint \textsc{High}$\to$\textsc{Low} Seed~29 ($9.970\%$ IV RMSE); $\dagger$ marks $\pH = 0.0048$ favoring primary on \texttt{iv\_sq\_err}, $\ddagger$ marks $\pH = 0.0222$ favoring comparator on \texttt{iv\_sq\_err}, and $\star$ marks $\pH = 0.0048$ on \texttt{liq\_sq\_err} (favoring primary over all three supervised DL baselines, Surface-Only, Micro-Only, and Sticky-Strike; favoring comparator for LightGBM; Unconstrained MLP-JEPA also has $\pH = 0.0068$ favoring primary). Calendar and butterfly grid violation rates are reported separately (denominators $176$ pairs vs.\ $168$ nodes).}
 \label{tab:financial_bench}
 \scriptsize
-\setlength{\tabcolsep}{3.6pt}
+\setlength{\tabcolsep}{3.3pt}
+\resizebox{\textwidth}{!}{%
 \begin{tabular}{@{}llrrrrrrrr@{}}
 \toprule
-Model & Family & IV (\%) & Cal / Bfly Arb (\%) & 5m / 20m / 75m / 5h & RV $R^2$ & Spd $R^2$ & AUROC & Hedge \\
+Model & Family & IV (\%) & Cal / Bfly (\%) & 5m / 20m / 75m / 5h & RV $R^2$ & Spd $R^2$ & AUROC & Hedge \\
 \midrule
-\texttt{polar\_naive} JEPA (3s) & JEPA (eSSVI) & $\mathbf{9.977}$ & $\mathbf{0.00 / 0.00}$ & $9.77/9.38/10.36/10.37$ & $+.326$ & $+.322$ & $\mathbf{.877}$ & $.3352$ \\
-\textsc{High}$\to$\textsc{Low} JEPA (3s) & JEPA (eSSVI) & $\mathbf{9.979}$ & $\mathbf{0.00 / 0.00}$ & $9.79/9.40/10.37/10.32$ & $+.321$ & $+.308$ & $.874$ & $.3340$ \\
+\texttt{polar\_naive} JEPA (3s mean) & JEPA (eSSVI) & $9.977$ & $\mathbf{0.00 / 0.00}$ & $9.77/9.38/10.36/10.37$ & $+.326$ & $+.322$ & $.877$ & $.3352$ \\
+\textsc{High}$\to$\textsc{Low} JEPA (3s mean) & JEPA (eSSVI) & $9.979$ & $\mathbf{0.00 / 0.00}$ & $9.79/9.40/10.37/10.32$ & $+.321$ & $+.308$ & $.874$ & $.3340$ \\
 \midrule
-Sup.\ Same-Backbone & Sup.\ DL (eSSVI) & $10.029$ & $0.00 / 0.00$ & $9.70/9.38/10.44/10.56$ & $+.218$ & $+.235$ & $.853$ & $.3354$ \\
-Sup.\ Transformer+eSSVI & Sup.\ DL (eSSVI) & $10.115$ & $0.00 / 0.00$ & $9.75/9.49/10.57/10.60$ & $+.222$ & $+.231$ & $.861$ & $.3311$ \\
-Sup.\ Transformer+MLP & Sup.\ DL (uncon.) & $9.567$ & $5.45 / 17.69$ & $9.38/9.10/9.85/9.92$ & $+.277$ & $+.286$ & $.868$ & $.3227$ \\
-Unconstrained MLP-JEPA & Ablation (A3) & $11.072^\dagger$ & $4.13 / 21.35$ & $10.80/10.58/11.38/11.51$ & $+.315$ & $+.271$ & $.872$ & $.3211$ \\
-Surface-Only JEPA & Ablation (A5) & $9.945$ & $0.00 / 0.00$ & $9.73/9.34/10.32/10.35$ & $+.003$ & $+.002$ & $.495$ & $.3357$ \\
-Micro-Only JEPA & Ablation (A5) & $12.773$ & $0.00 / 0.00$ & $12.58/12.36/13.03/13.11$ & $+.294$ & $+.239$ & $.854$ & $.3189$ \\
+Sup.\ Same-Backbone (s13) & Sup.\ DL (eSSVI) & $10.029$ & $0.00 / 0.00$ & $9.70/9.38/10.44/10.56$ & $+.218^\star$ & $+.235$ & $.853$ & $.3354$ \\
+Sup.\ Transformer+eSSVI (s13) & Sup.\ DL (eSSVI) & $10.115$ & $0.00 / 0.00$ & $9.75/9.49/10.57/10.60$ & $+.222^\star$ & $+.231$ & $.861$ & $.3311$ \\
+Sup.\ Transformer+MLP (s13) & Sup.\ DL (uncon.) & $\mathbf{9.567}^\ddagger$ & $5.45 / 17.69$ & $9.38/9.10/9.85/9.92$ & $+.277^\star$ & $+.286$ & $.868$ & $.3227$ \\
+Unconstrained MLP-JEPA (s13) & Ablation (A3) & $11.072^\dagger$ & $4.13 / 21.35$ & $10.80/10.58/11.38/11.51$ & $+.315$ & $+.271$ & $.872$ & $.3211$ \\
+Surface-Only JEPA (s13) & Ablation (A5) & $\mathbf{9.945}$ & $0.00 / 0.00$ & $9.73/9.34/10.32/10.35$ & $+.003^\star$ & $+.002$ & $.495$ & $.3357$ \\
+Micro-Only JEPA (s13) & Ablation (A5) & $12.773^\dagger$ & $0.00 / 0.00$ & $12.58/12.36/13.03/13.11$ & $+.294^\star$ & $+.239$ & $.854$ & $.3189$ \\
 \midrule
-Sticky-Strike Persistence & Floor (0 params) & $13.074^\dagger$ & $5.25 / 0.84$ & $12.04/11.95/14.02/14.14$ & $+.000$ & $+.000$ & $.500$ & $.3159$ \\
-HAR-RV + AR(1) Linear & Econometric & $12.820^\dagger$ & $4.27 / 0.53$ & $11.69/11.75/13.79/13.90$ & $+.324$ & $+.345$ & $.873$ & $.3170$ \\
+Sticky-Strike Persistence & Floor (0 params) & $13.074^\dagger$ & $5.25 / 0.84$ & $12.04/11.95/14.02/14.14$ & $+.000^\star$ & $+.000$ & $.500$ & $\mathbf{.3159}$ \\
+HAR-RV + AR(1) Linear & Econometric & $12.820^\dagger$ & $4.27 / 0.53$ & $11.69/11.74/13.79/13.89$ & $+.324$ & $+.345$ & $.873$ & $.3170$ \\
 PCA Factor VAR(1) & Econometric & $13.414^\dagger$ & $1.76 / 0.05$ & $12.68/12.57/14.21/14.12$ & $+.324$ & $+.344$ & $.874$ & $.3179$ \\
-Calibrated SSVI-AR(1) & Quant (0\% arb) & $14.469^\dagger$ & $\mathbf{0.00 / 0.00}$ & $14.10/13.83/15.03/14.89$ & $+.324$ & $+.344$ & $.874$ & $.3200$ \\
-LightGBM (56 features) & Tabular GBDT & $12.979^\dagger$ & $5.27 / 0.85$ & $11.95/11.86/13.92/14.03$ & $\mathbf{+.342}$ & $\mathbf{+.362}$ & $\mathbf{.880}$ & $\mathbf{.3163}$ \\
+Calibrated SSVI-AR(1) & Quant (0/0\% arb) & $14.469^\dagger$ & $\mathbf{0.00 / 0.00}$ & $14.10/13.82/15.03/14.89$ & $+.324$ & $+.344$ & $.874$ & $.3200$ \\
+LightGBM (56 features) & Tabular GBDT & $12.979^\dagger$ & $5.27 / 0.85$ & $11.95/11.86/13.92/14.03$ & $\mathbf{+.342}^\star$ & $\mathbf{+.362}$ & $\mathbf{.880}$ & $.3163$ \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table}
 
 \begin{figure}[t]
   \centering
   \includegraphics[width=\textwidth]{figures/fig5_financial_pareto_horizons.pdf}
-  \caption{\textbf{Confirmatory crypto financial benchmark ($4{,}096$ untouched test windows).}
-  \textbf{(a)} Total static arbitrage violations (calendar + butterfly) versus surface IV RMSE. Hard \texttt{eSSVI} JEPAs dominate the $0.00\%$-arbitrage axis, cutting IV RMSE by $-4.49$ pts vs.\ arbitrage-free Calibrated SSVI-AR(1) and $-2.84$ to $-3.44$ pts vs.\ HAR-RV, LightGBM, and PCA-VAR ($\pH = 0.0048$).
-  \textbf{(b)} Multi-horizon IV forecast error ($+5\text{m}$ to $+5\text{h}$): stabilized \NAVL{} maintains a consistent $2.0$--$4.7$ IV-pt margin across every horizon.}
+  \caption{\textbf{Held-out crypto financial benchmark ($4{,}096$ test windows).}
+  \textbf{(a)}~Worst-case grid static arbitrage rate $\max(\mathrm{Cal.}, \mathrm{Bfly.})$ (avoiding addition of incompatible denominators; individual Cal/Bfly rates in parentheses) versus IV RMSE. Unconstrained \texttt{Sup.\ Transformer+MLP} achieves the lowest overall IV RMSE ($9.567\%$) with $5.45\%/17.69\%$ violations, whereas Hard \texttt{eSSVI} JEPAs achieve $0.00\%/0.00\%$ grid violations and $9.95\%$--$9.98\%$ IV RMSE, reducing error by $-4.49$ pts vs.\ arbitrage-free Calibrated SSVI-AR(1) (Seed-29 $\pH = 0.0048$).
+  \textbf{(b)}~Per-horizon IV RMSE ($+5\text{m}$ to $+5\text{h}$), showing both the unconstrained accuracy floor (\texttt{Sup.\ Transformer+MLP}) and the persistent margin of Hard \texttt{eSSVI} models over classical and tabular baselines.}
   \label{fig:pareto}
 \end{figure}
 
-Four empirical takeaways stand out on the confirmatory test split:
+Five concrete takeaways delineate where joint JEPA training adds value and where trade-offs arise:
 \begin{enumerate}
-  \item \textbf{Large, statistically significant 2D surface gains with $0.00\%$ arbitrage:} \textsc{High}$\to$\textsc{Low} ($9.979\%$) and \texttt{polar\_naive} ($9.977\%$) cut IV RMSE by $-2.84$ pts vs.\ HAR-RV ($12.820\%$), $-3.00$ pts vs.\ LightGBM ($12.979\%$), $-3.44$ pts vs.\ PCA-VAR ($13.414\%$), $-1.09$ pts vs.\ Unconstrained MLP-JEPA ($11.072\%$, $25.48\%$ total arb), and $-4.49$ pts vs.\ the only arbitrage-free classical model, Calibrated SSVI-AR(1) ($14.469\%$, all $\pH = 0.0048$). Gains replicate on both assets individually: on \texttt{BTC}, $8.46\%$ vs.\ $10.12\%$ HAR / $10.29\%$ LightGBM / $11.39\%$ SSVI (with \textsc{High}$\to$\textsc{Low} reaching $0.878$ Tail AUROC, edging out LightGBM's $0.877$); on \texttt{ETH}, $12.79\%$ vs.\ $16.66\%$ HAR / $16.69\%$ LightGBM / $18.66\%$ SSVI ($-5.86$ IV pts).
-  \item \textbf{JEPA pretraining strongly outperforms supervised deep baselines:} Holding the exact backbone, HAR skip, and Hard \texttt{eSSVI} readout fixed, stabilized JEPA pretraining beats \texttt{Supervised Same-Backbone} by $+10.3$ to $+10.8$ pp in RV $R^2$ ($+0.321/+0.326$ vs.\ $+0.218$), $+7.3$ to $+8.7$ pp in Spread $R^2$ ($+0.308/+0.322$ vs.\ $+0.235$), and $+2.1$--$2.4$ pp in Tail AUROC, while outperforming \texttt{Supervised Transformer+eSSVI} by ${\sim}+10$ pp on liquidity and $-0.14$ IV pts.
-  \item \textbf{Hard \texttt{eSSVI} eliminates massive unconstrained neural arbitrage:} Removing the differentiable \texttt{eSSVI} projection yields $23.1\%$--$25.5\%$ total static arbitrage violations (\texttt{Supervised Transformer+MLP}: $5.45\%$ cal / $17.69\%$ bfly; \texttt{Unconstrained MLP-JEPA}: $4.13\%$ / $21.35\%$).
-  \item \textbf{Transparent boundary against tabular GBDT and single-step hedging:} On pure 1D scalar liquidity, 56-feature LightGBM leads overall ($\RV\ R^2 = +0.342$, $\text{Spread } R^2 = +0.362$, $\text{AUROC} = 0.880$), though at the cost of $6.12\%$ surface arbitrage and $+3.00$ IV pts higher surface error. On the calmer confirmatory test period, classical baselines also achieve slightly lower single-step simulated Delta-Vega hedge RMSE ($0.316$--$0.320$ vs.\ $0.334$--$0.335$ neural), reflecting lower curvature reactivity in smooth regimes; reporting this transparently delineates exactly where multimodal arbitrage-free JEPAs add structural value.
+  \item \textbf{Unconstrained vs.\ arbitrage-free surface forecasting trade-off:} The lowest overall IV RMSE is achieved by \emph{unconstrained} \texttt{Sup.\ Transformer+MLP} ($9.567\%$, significantly lower IV squared error than \textsc{High}$\to$\textsc{Low} Seed~29 at $\pH = 0.0222$), at the cost of $5.45\%$ calendar and $17.69\%$ butterfly grid violations. Among arbitrage-free ($0.00\%/0.00\%$) models, single-modality \texttt{Surface-Only JEPA} reaches $9.945\%$ IV RMSE (with essentially zero liquidity skill, $\RV\ R^2 = +0.003$), closely followed by multimodal \texttt{polar\_naive} ($9.977\%$) and \textsc{High}$\to$\textsc{Low} ($9.979\%$), which preserve joint surface and liquidity forecasting.
+  \item \textbf{Substantial gains over classical, econometric, and tabular surface models:} On 2D implied-volatility surfaces, \textsc{High}$\to$\textsc{Low} ($9.979\%$) and \texttt{polar\_naive} ($9.977\%$) reduce IV RMSE by $-2.84$ pts vs.\ HAR-RV ($12.820\%$), $-3.00$ pts vs.\ LightGBM ($12.979\%$), $-3.44$ pts vs.\ PCA-VAR ($13.414\%$), $-1.09$ pts vs.\ Unconstrained MLP-JEPA ($11.072\%$, $4.13\%/21.35\%$ violations), and $-4.49$ pts vs.\ the only arbitrage-free classical baseline, Calibrated SSVI-AR(1) ($14.469\%$; all $\pH = 0.0048$ for Seed~29). Improvements hold on both assets individually ($1{,}024$ windows each): on \texttt{BTC}, $8.50\%$ (3-seed mean \textsc{High}$\to$\textsc{Low}) vs.\ $10.12\%$ HAR / $10.29\%$ LightGBM / $11.39\%$ SSVI (with Tail AUROC $0.879$ vs.\ LightGBM's $0.877$); on \texttt{ETH}, $12.78\%$ vs.\ $16.66\%$ HAR / $16.68\%$ LightGBM / $18.66\%$ SSVI ($-5.88$ IV pts).
+  \item \textbf{Joint JEPA training vs.\ matched supervised deep backbones:} Holding the exact \texttt{W-FNO} + \texttt{SSM} + \texttt{Laplace} + \texttt{eSSVI} + \texttt{HAR} backbone fixed, stabilized JEPA training yields only a small descriptive IV RMSE difference over \texttt{Sup.\ Same-Backbone} ($-0.050$ IV pts: $9.979\%$ vs.\ $10.029\%$; Seed-29 bootstrap $\pH = 1.0$), but a large improvement on multi-horizon liquidity: $+10.3$ to $+10.8$ pp in RV $R^2$ ($+0.321/+0.326$ vs.\ $+0.218$), $+7.3$ to $+8.7$ pp in Spread $R^2$ ($+0.308/+0.322$ vs.\ $+0.235$), and $+2.1$--$2.4$ pp in Tail AUROC, with Seed-29 \texttt{liq\_sq\_err} significantly lower than all three supervised deep baselines (\texttt{Sup.\ Same-Backbone}, \texttt{Sup.\ Transformer+eSSVI}, and \texttt{Sup.\ Transformer+MLP}, all $\pH = 0.0048$).
+  \item \textbf{Elimination of unconstrained neural arbitrage:} Removing the differentiable \texttt{eSSVI} projection produces $4.13\%$--$5.45\%$ calendar and $17.69\%$--$21.35\%$ butterfly grid violations (\texttt{Unconstrained MLP-JEPA} and \texttt{Sup.\ Transformer+MLP}), whereas the hard \texttt{eSSVI} surface head (\nolinkurl{HardESSVISurfaceHead}) yields $0.00\% / 0.00\%$ observed violations across all evaluated checkpoints.
+  \item \textbf{Transparent boundaries vs.\ 1D LightGBM and single-step hedging:} On pure 1D scalar liquidity, 56-feature LightGBM leads ($\RV\ R^2 = +0.342$, $\text{Spread } R^2 = +0.362$, $\text{AUROC} = 0.880$; Seed-29 $\pH = 0.0048$ favoring LightGBM on \texttt{liq\_sq\_err}), while incurring $5.27\%/0.85\%$ surface violations and $+3.00$ IV pts higher surface error. On the test period's simulated single-step Delta--Vega hedging episodes, classical baselines also achieve lower hedge PnL RMSE ($0.316$--$0.320$ vs.\ $0.334$--$0.335$ neural; $\pH = 0.0048$ vs.\ Seed~29), reflecting lower gamma/vega reactivity on smooth price segments.
 \end{enumerate}
 
 % ==============================================================================
 \section{Practical Guidelines, Limitations, and Future Work}
 \label{sec:discussion}
 
-\paragraph{Four actionable guidelines for probabilistic JEPA practitioners.}
+\paragraph{Practical guidelines for probabilistic JEPA training.}
 \begin{enumerate}
-  \item \textbf{Calibrate by step-0 gradient ratio $\gamma_0$, never nominal $\lambda$:} Nominal weights are non-comparable across regularizers ($349\times$ gap between \SIGReg{} and \PolarReg{} 1/1), transition losses ($15.5\times$ gap between learned and frozen OU covariance), and batch sizes ($4\times$ shift in \SIGReg{} between $B=1024$ and $B=256$). Always report $\gamma_0$ across multiple initialization batches.
-  \item \textbf{Audit representations with skip-free frozen probes:} Skip connections (such as HAR features or residual image/time-series bypasses) readily mask $-12$ to $-14$ pp of latent degradation in both sub-critical collapse and isotropic noise-washing. Effective rank alone is also insufficient: rank $60.2/64$ can represent pure washed-out isotropic noise.
-  \item \textbf{Front-load anti-collapse pressure before learned covariance closes:} When training probabilistic transition likelihoods, apply strong non-isotropic regularization in the first few hundred steps (\textsc{High}$\to$\textsc{Low}) to prevent early $\lambda_{\min}(\Sigma)$ collapse, then relax to a moderate steady-state weight. Avoid ramping regularization up late.
-  \item \textbf{Prefer unbounded radial restoring penalties when latent mean is unconstrained:} Epps--Pulley characteristic-function penalties lose restoring gradient super-exponentially under large mean drift (Proposition~\ref{prop:tail}); linear radial quantile penalties (\PolarReg{}) or explicit norm/centering safeguards prevent runaway excursions.
+  \item \textbf{Audit and report step-0 gradient ratios $\gamma_0$, not only nominal $\lambda$:} Nominal weights are not comparable across regularizers ($349\times$ gap between \SIGReg{} and \PolarReg{} 1/1), transition objectives ($15.6\times$ gap between learned and frozen OU covariance), or batch sizes (Proposition~\ref{prop:batch}). However, because $\gamma_0$ is not a sufficient statistic across regularizer families (e.g., \texttt{polar\_naive} vs.\ \SIGReg{}), practitioners should also track realized $\gamma_t$ during training.
+  \item \textbf{Pair effective rank with skip-free frozen probes:} Effective rank alone cannot detect reduced linear accessibility (e.g., \SIGReg{} at rank $60.2/64$ with $+0.105$ frozen Spread $R^2$), and auxiliary skip connections can produce a $-12$ to $-14$ pp discrepancy between full-head and frozen-probe scores.
+  \item \textbf{Front-load non-isotropic regularization when training learned transition covariances:} Applying stronger \PolarReg{} during the initial few hundred steps before relaxing to a moderate steady-state weight (\textsc{High}$\to$\textsc{Low}) avoided early $\lambda_{\min}(\Sigma_{\mathrm{OU}})$ contraction and consistently doubled frozen-probe Spread $R^2$ relative to back-loading at identical nominal and LR-weighted exposure.
+  \item \textbf{Account for quadrature boundedness and radial safeguards:} Under uniform-knot Epps--Pulley \SIGReg{}, the mean-shift restoring force is uniformly bounded and subject to high-dimensional phase cancellation (Theorem~\ref{thm:sigreg}); penalties with unbounded linear radial restoring components (\PolarReg{}, Proposition~\ref{prop:polar_radial}) or explicit centering/norm constraints help guard against large mean excursions.
 \end{enumerate}
 
-\paragraph{Limitations.}
-We highlight five boundaries of our study. First, our order-dependence tests demonstrate strong \emph{finite-time path dependence} over 3{,}750 real-market steps (and 1{,}800 synthetic steps); they do not prove asymptotic bistability as $t \to \infty$. Second, freezing the temporal OU covariance (\texttt{ou\_fixed\_cov}) isolates learned covariance feedback cleanly, but simultaneously freezes covariance adaptation, state dependence, and pole-to-covariance gradients; disentangling those sub-terms analytically remains open. Third, GPU multi-seed replication used 3 seeds per configuration (paired with 10 independent series in CPU controls); larger seed counts would sharpen tail-event probabilities such as the Seed-47 \SIGReg{} runaway frequency. Fourth, our U.S.\ equities validation was restricted to \texttt{micro\_only} because raw OPRA penny options contain substantial quote-level static arbitrage, preventing a direct 2D surface comparison at $0.00\%$ arbitrage without microstructure quote filtering. Fifth, \texttt{polar\_naive} achieved our highest frozen-probe accuracy while allowing radial scale drift across seeds, suggesting that hybrid schedules combining direct angular repulsion with pinned radial quantiles warrant dedicated study.
+\paragraph{Limitations and open questions requiring additional experiments.}
+Six limitations bound our conclusions and directly motivate future experiments:
+(1)~\emph{Finite-time horizon:} Our path-dependence study covers $3{,}750$ real-market updates (and $1{,}800$ synthetic steps) and does not establish asymptotic irreversibility as $t \to \infty$.
+(2)~\emph{Learned-covariance mediation:} Freezing $\Sigma_{i,e}$ simultaneously removes covariance adaptation, state dependence, covariance-side pole gradients, and expert covariance variation; isolating individual sub-terms (e.g., detaching only $\log\det$ or using state-independent learned $\Sigma$) requires dedicated ablations.
+(3)~\emph{Batch-size confound across markets:} Crypto ($B=1024$) and U.S.\ equities ($B=512$) differ on multiple axes simultaneously, and $\gamma_0$ was not measured on equities; a controlled within-market batch-size sweep ($B \in \{256, 512, 1024\}$ on fixed shards) is needed to isolate batch size causally.
+(4)~\emph{Linear probe and skip-connection scope:} Frozen Ridge probes measure linear accessibility of liquidity targets; nonlinear MLP probes, non-liquidity surface probes, and a matched no-HAR-skip architectural ablation would distinguish nonlinearly encoded information from information loss and isolate the skip connection's causal share.
+(5)~\emph{Sample size and bootstrap sensitivity:} Multi-seed GPU replication uses $N = 3$ seeds per configuration (complemented by 5 independent series $\times$ 2 seeds in CPU controls), so rare-event rates such as Seed-47 \SIGReg{} runaway have wide uncertainty; additionally, our moving-block bootstrap conditions on single fitted checkpoints (Seed~29) at fixed block length $15$ sampled windows ($\approx 58$ bars $\approx$ the $60$-bar max horizon), and per-window prediction arrays were not archived in \texttt{paper\_results.json} for post-hoc block-length sensitivity checks without re-evaluating checkpoints.
+(6)~\emph{Equities modality scope:} The U.S.\ equities replication was restricted to \texttt{micro\_only} (without OPRA option surfaces) to avoid raw penny-option quote-level arbitrage; extending the 2D surface benchmark to quote-filtered equity options remains future work.
 
 % ==============================================================================
 \section{Conclusion}
 \label{sec:conclusion}
 
-Anti-collapse regularization in probabilistic JEPAs is neither monotonic nor scale-invariant. Across $1{,}265$ synthetic runs and 49 locked real-market models spanning cryptocurrency options and U.S.\ equity microstructure, we demonstrated that both \PolarReg{} and \SIGReg{} backfire below \NoReg{} in the sub-critical regime, that over-regularized \SIGReg{} creates a high-rank noise-washing trap masked by skip connections, and that Epps--Pulley tail-gradient vanishing permits catastrophic runaway mean explosions. By diagnosing the coupled dynamics of early OU covariance collapse, subspace invariance, and step-0 gradient calibration, simple front-loaded non-isotropic schedules (\textsc{High}$\to$\textsc{Low} \PolarReg{} 3/2) reliably lock into the healthy sweet spot---preserving $75\%$--$81\%$ latent rank, doubling frozen-probe accuracy under equal regularization exposure, and delivering $0.00\%$-arbitrage implied-volatility surface forecasts that substantially outperform econometric, tabular, and supervised deep-learning baselines.
+Anti-collapse regularization in probabilistic JEPAs exhibits non-monotonic scale sensitivity, strong dependence on early training order, and tight coupling to learned transition covariances. Across $1{,}265$ controlled CPU runs, a 49-model real-market cryptocurrency benchmark, and a separate 9-model U.S.\ equities liquidity study, we demonstrated that weak regularization can worsen collapse below unregularized training, that front-loading versus back-loading \PolarReg{} at matched nominal and LR-weighted exposure produces persistent $+30.2$-rank and $2.03\times$ frozen-probe separation after $3{,}150$ common steps, that freezing step-0 temporal OU covariance eliminates severe weak-\PolarReg{} collapse ($7.2\times$ rank), and that high effective rank ($60.2/64$) can mask severely degraded linear probe accessibility. Our exact embedding-space and discrete-quadrature derivations clarify the geometric contrast between \PolarReg{}'s linear radial restoring lower bound and 17-knot \SIGReg{}'s uniformly bounded, periodically aliased, and high-dimensionally phase-canceling mean-shift gradient. On real cryptocurrency derivatives, front-loaded \NAVL{} achieves $0.00\%$ grid arbitrage violations and $9.98\%$ IV RMSE, outperforming classical and arbitrage-free baselines while revealing transparent accuracy--arbitrage and tabular trade-offs.
+
+\section*{Disclosure of AI-Assisted Research and Writing}
+Large language models and agentic coding assistants---primarily Gemini~4~Neon and GPT-6.3-Astra---were used extensively throughout this project under the author's direct supervision. Specifically, AI tools assisted with software implementation (PyTorch models, C++20/Triton kernels, ETL, and evaluation scripts), experimental planning and log auditing, drafting and revising LaTeX prose and figure scripts, and conducting adversarial mathematical and methodological reviews (including numerical verification of Propositions~\ref{prop:subspace}--\ref{prop:batch} and Theorem~\ref{thm:sigreg}). The author directed all research decisions, executed the empirical runs, audited the codebase, proofs, and archived artifacts, and takes full responsibility for the accuracy and integrity of all claims and results in this paper.
 
 \bibliographystyle{plainnat}
 \bibliography{references}
@@ -500,44 +623,44 @@ Anti-collapse regularization in probabilistic JEPAs is neither monotonic nor sca
 % ==============================================================================
 \appendix
 
-\section{Exploratory Validation vs.\ Confirmatory Test Alignment}
+\section{Exploratory Validation vs.\ Held-Out Test Alignment}
 \label{app:val_test}
 
-To confirm that zero findings resulted from overfitting to the exploratory validation split ($2{,}048$ windows), Table~\ref{tab:val_vs_test} compares 3-seed means on exploratory validation (\texttt{--eval-split val}) directly against the locked confirmatory test split (\texttt{--eval-split test}, $4{,}096$ untouched windows). Every ranking, regime boundary, and $3/3$ zero-overlap contrast transfers intact.
+Table~\ref{tab:val_vs_test} compares 3-seed means recorded during pre-test exploratory validation (\texttt{--eval-split val}, $2{,}048$ windows; corroborated by final-step validation ranks in \nolinkurl{results/crypto_v3_trajectories.json}, though the standalone val summary JSON was not archived separately) directly against the held-out test split (\texttt{--eval-split test}, $4{,}096$ windows in \nolinkurl{results/confirmatory_test/paper_results.json}). All regime orderings and non-overlapping 3-seed contrasts replicate consistently across splits.
 
 \begin{table}[H]
 \centering
-\caption{\textbf{Exploratory validation ($2{,}048$ windows) vs.\ locked confirmatory test ($4{,}096$ windows), 3-seed means across $\{13, 29, 47\}$.}}
+\caption{\textbf{Exploratory validation ($2{,}048$ windows) vs.\ held-out test ($4{,}096$ windows), 3-seed means across $\{13, 29, 47\}$.}}
 \label{tab:val_vs_test}
 \scriptsize
 \setlength{\tabcolsep}{4.5pt}
 \begin{tabular}{@{}lrrrrrrrr@{}}
 \toprule
-& \multicolumn{4}{c}{Exploratory Validation ($2{,}048$ windows)} & \multicolumn{4}{c}{Confirmatory Test ($4{,}096$ windows)} \\
+& \multicolumn{4}{c}{Exploratory Validation ($2{,}048$ windows)} & \multicolumn{4}{c}{Held-Out Test ($4{,}096$ windows)} \\
 \cmidrule(lr){2-5}\cmidrule(lr){6-9}
 Configuration (3 Seeds) & $\reff$ & Probe RV & Probe Spd & Probe AUC & $\reff$ & Probe RV & Probe Spd & Probe AUC \\
 \midrule
 \texttt{polar\_naive} ($\lambda{=}0.05$) & $51.5$ & $+.300$ & $+.306$ & $.853$ & $51.6$ & $+.309$ & $+.321$ & $.867$ \\
 \textsc{High}$\to$\textsc{Low} \PolarReg{} 3/2 & $49.0$ & $+.266$ & $+.260$ & $.833$ & $48.3$ & $+.267$ & $+.281$ & $.852$ \\
 \NoReg{} (\texttt{ou\_fixed\_cov}) & $28.2$ & $+.262$ & $+.264$ & $.849$ & $28.4$ & $+.256$ & $+.264$ & $.855$ \\
-\PolarReg{} 3/2 $\gamma{=}0.05$ (\texttt{ou\_fixed\_cov}) & $22.3$ & $+.254$ & $+.246$ & $.835$ & $21.8$ & $+.255$ & $+.261$ & $.848$ \\
+\PolarReg{} 3/2 $\gamma_0{=}0.05$ (\texttt{ou\_fixed\_cov}) & $22.3$ & $+.254$ & $+.246$ & $.835$ & $21.8$ & $+.255$ & $+.261$ & $.848$ \\
 \NoReg{} (\texttt{ou\_gmm}) & $12.9$ & $+.225$ & $+.209$ & $.805$ & $12.8$ & $+.237$ & $+.234$ & $.830$ \\
 \textsc{Low}$\to$\textsc{High} \PolarReg{} 3/2 & $18.1$ & $+.174$ & $+.109$ & $.731$ & $18.1$ & $+.182$ & $+.139$ & $.762$ \\
-\SIGReg{} $\gamma{=}0.30^*$ & $14.8$ & $+.190$ & $+.158$ & $.749$ & $14.3$ & $+.198$ & $+.182$ & $.775$ \\
-\SIGReg{} $\lambda{=}0.05$ ($\gamma{=}16$) & $60.2$ & $+.132$ & $+.077$ & $.704$ & $60.2$ & $+.150$ & $+.105$ & $.738$ \\
-\PolarReg{} 3/2 $\gamma{=}0.05$ (\texttt{ou\_gmm}) & $2.9$ & $+.131$ & $+.091$ & $.687$ & $3.0$ & $+.139$ & $+.111$ & $.715$ \\
+\SIGReg{} $\gamma_0{=}0.30^*$ & $14.8$ & $+.190$ & $+.158$ & $.749$ & $14.3$ & $+.198$ & $+.182$ & $.775$ \\
+\SIGReg{} $\lambda{=}0.05$ ($\gamma_0{\approx}16$) & $60.2$ & $+.132$ & $+.077$ & $.704$ & $60.2$ & $+.150$ & $+.105$ & $.738$ \\
+\PolarReg{} 3/2 $\gamma_0{=}0.05$ (\texttt{ou\_gmm}) & $2.9$ & $+.131$ & $+.091$ & $.687$ & $3.0$ & $+.139$ & $+.111$ & $.715$ \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\section{Per-Seed Confirmatory Audit and Equal-Exposure Verification}
+\section{Per-Seed Held-Out Audit and Equal-Exposure Verification}
 \label{app:per_seed}
 
-Table~\ref{tab:per_seed} records individual confirmatory test metrics for all three seeds $\{13, 29, 47\}$ of our headline contrasts, verifying strict zero overlap for both order dependence and fixed-OU covariance rescue, alongside the exact Seed-47 \SIGReg{} runaway explosion and machine-precision exposure audits.
+Table~\ref{tab:per_seed} reports individual held-out test metrics for all three seeds $\{13, 29, 47\}$ of our main contrasts, alongside the audited cumulative exposure totals $(\sum_t \lambda_t, \sum_t \eta_t \lambda_t)$ for the matched-exposure path-dependence schedules.
 
 \begin{table}[H]
 \centering
-\caption{\textbf{Per-seed confirmatory test breakdown ($4{,}096$ windows) and equal-exposure audit.} For \textsc{High}$\to$\textsc{Low} vs.\ \textsc{Low}$\to$\textsc{High}, paired total exposure $(\sum\lambda_t,\ \sum\eta_t\lambda_t)$ matched to machine precision on every seed: Seed~13 $(457.190,\ 0.095911)$, Seed~29 $(407.342,\ 0.085454)$, and Seed~47 $(469.763,\ 0.098549)$.}
+\caption{\textbf{Per-seed held-out test breakdown ($4{,}096$ windows) and equal-exposure audit.} For \textsc{High}$\to$\textsc{Low} vs.\ \textsc{Low}$\to$\textsc{High}, paired total exposure $(\sum\lambda_t,\ \sum\eta_t\lambda_t)$ matched to machine precision on every seed: Seed~13 $(457.190,\ 0.095911)$ with stage weights $[0.5515, 0.00735, 0.0919]$, Seed~29 $(407.342,\ 0.085454)$ with $[0.4914, 0.00655, 0.0819]$, and Seed~47 $(469.763,\ 0.098549)$ with $[0.5667, 0.00756, 0.0944]$.}
 \label{tab:per_seed}
 \scriptsize
 \setlength{\tabcolsep}{4.0pt}
@@ -553,27 +676,56 @@ Configuration & Seed & $\reff$ & $\|z\|$ & $\etamu$ & $\rho_{\mathrm{stress}}$ &
 \textsc{Low}$\to$\textsc{High} \PolarReg{} 3/2 & 29 & $12.08$ & $7.65$ & $.124$ & $+.059$ & $+.207$ & $+.162$ & $.782$ & $+.270$ \\
 \textsc{Low}$\to$\textsc{High} \PolarReg{} 3/2 & 47 & $21.59$ & $7.70$ & $.067$ & $+.061$ & $+.196$ & $+.142$ & $.770$ & $+.252$ \\
 \midrule
-\PolarReg{} 3/2 $\gamma{=}0.05$ (\texttt{ou\_fixed\_cov}) & 13 & $22.35$ & $7.13$ & $.190$ & $+.059$ & $+.250$ & $+.259$ & $.840$ & $+.278$ \\
-\PolarReg{} 3/2 $\gamma{=}0.05$ (\texttt{ou\_fixed\_cov}) & 29 & $22.98$ & $7.15$ & $.163$ & $+.049$ & $+.251$ & $+.250$ & $.850$ & $+.263$ \\
-\PolarReg{} 3/2 $\gamma{=}0.05$ (\texttt{ou\_fixed\_cov}) & 47 & $19.94$ & $6.88$ & $.241$ & $-.103$ & $+.264$ & $+.274$ & $.855$ & $+.291$ \\
+\PolarReg{} 3/2 $\gamma_0{=}0.05$ (\texttt{ou\_fixed\_cov}) & 13 & $22.35$ & $7.13$ & $.190$ & $+.059$ & $+.250$ & $+.259$ & $.840$ & $+.278$ \\
+\PolarReg{} 3/2 $\gamma_0{=}0.05$ (\texttt{ou\_fixed\_cov}) & 29 & $22.98$ & $7.15$ & $.163$ & $+.049$ & $+.251$ & $+.250$ & $.850$ & $+.263$ \\
+\PolarReg{} 3/2 $\gamma_0{=}0.05$ (\texttt{ou\_fixed\_cov}) & 47 & $19.94$ & $6.88$ & $.241$ & $-.103$ & $+.264$ & $+.274$ & $.855$ & $+.291$ \\
 \midrule
-\PolarReg{} 3/2 $\gamma{=}0.05$ (\texttt{ou\_gmm}) & 13 & $3.73$ & $6.98$ & $.949$ & $-.119$ & $+.132$ & $+.106$ & $.718$ & $+.225$ \\
-\PolarReg{} 3/2 $\gamma{=}0.05$ (\texttt{ou\_gmm}) & 29 & $2.86$ & $7.55$ & $.479$ & $+.076$ & $+.144$ & $+.109$ & $.700$ & $+.239$ \\
-\PolarReg{} 3/2 $\gamma{=}0.05$ (\texttt{ou\_gmm}) & 47 & $2.46$ & $7.72$ & $.492$ & $-.083$ & $+.140$ & $+.117$ & $.726$ & $+.245$ \\
+\PolarReg{} 3/2 $\gamma_0{=}0.05$ (\texttt{ou\_gmm}) & 13 & $3.73$ & $6.98$ & $.949$ & $-.119$ & $+.132$ & $+.106$ & $.718$ & $+.225$ \\
+\PolarReg{} 3/2 $\gamma_0{=}0.05$ (\texttt{ou\_gmm}) & 29 & $2.86$ & $7.55$ & $.479$ & $+.076$ & $+.144$ & $+.109$ & $.700$ & $+.239$ \\
+\PolarReg{} 3/2 $\gamma_0{=}0.05$ (\texttt{ou\_gmm}) & 47 & $2.46$ & $7.72$ & $.492$ & $-.083$ & $+.140$ & $+.117$ & $.726$ & $+.245$ \\
 \midrule
 \texttt{polar\_naive} ($\lambda{=}0.05$) & 13 & $50.39$ & $4.45$ & $.026$ & $+.124$ & $+.305$ & $+.319$ & $.863$ & $+.329$ \\
 \texttt{polar\_naive} ($\lambda{=}0.05$) & 29 & $52.52$ & $0.94$ & $.023$ & $+.028$ & $+.312$ & $+.320$ & $.869$ & $+.315$ \\
 \texttt{polar\_naive} ($\lambda{=}0.05$) & 47 & $51.85$ & $3.09$ & $.023$ & $+.098$ & $+.310$ & $+.325$ & $.871$ & $+.322$ \\
 \midrule
-\SIGReg{} $\gamma{=}0.30$ & 13 & $21.17$ & $8.36$ & $.057$ & $+.115$ & $+.266$ & $+.263$ & $.853$ & $+.302$ \\
-\SIGReg{} $\gamma{=}0.30$ & 29 & $13.77$ & $8.42$ & $.041$ & $+.083$ & $+.233$ & $+.218$ & $.831$ & $+.284$ \\
-\SIGReg{} $\gamma{=}0.30$ (runaway) & 47 & $8.09$ & $\mathbf{1011.14}$ & $\mathbf{1.000}$ & $-.096$ & $+.096$ & $+.064$ & $.641$ & $+.189$ \\
+\SIGReg{} $\gamma_0{=}0.30$ & 13 & $21.17$ & $8.36$ & $.057$ & $+.115$ & $+.266$ & $+.263$ & $.853$ & $+.302$ \\
+\SIGReg{} $\gamma_0{=}0.30$ & 29 & $13.77$ & $8.42$ & $.041$ & $+.083$ & $+.233$ & $+.218$ & $.831$ & $+.284$ \\
+\SIGReg{} $\gamma_0{=}0.30$ (runaway) & 47 & $8.09$ & $\mathbf{1011.14}$ & $\mathbf{1.000}$ & $-.096$ & $+.096$ & $+.064$ & $.641$ & $+.189$ \\
 \midrule
-\SIGReg{} $\lambda{=}0.05$ ($\gamma{=}16$) & 13 & $59.91$ & $7.93$ & $.001$ & $-.034$ & $+.148$ & $+.103$ & $.733$ & $+.246$ \\
-\SIGReg{} $\lambda{=}0.05$ ($\gamma{=}16$) & 29 & $60.31$ & $7.98$ & $.002$ & $-.017$ & $+.155$ & $+.111$ & $.756$ & $+.239$ \\
-\SIGReg{} $\lambda{=}0.05$ ($\gamma{=}16$) & 47 & $60.46$ & $7.97$ & $.002$ & $+.016$ & $+.148$ & $+.102$ & $.725$ & $+.242$ \\
+\SIGReg{} $\lambda{=}0.05$ ($\gamma_0{\approx}16$) & 13 & $59.91$ & $7.93$ & $.001$ & $-.034$ & $+.148$ & $+.103$ & $.733$ & $+.246$ \\
+\SIGReg{} $\lambda{=}0.05$ ($\gamma_0{\approx}16$) & 29 & $60.31$ & $7.98$ & $.002$ & $-.017$ & $+.155$ & $+.111$ & $.756$ & $+.239$ \\
+\SIGReg{} $\lambda{=}0.05$ ($\gamma_0{\approx}16$) & 47 & $60.46$ & $7.97$ & $.002$ & $+.016$ & $+.148$ & $+.102$ & $.725$ & $+.242$ \\
 \bottomrule
 \end{tabular}
 \end{table}
+
+\section{Reproducibility, Optimization, and Statistical Protocol}
+\label{app:repro}
+
+\begingroup
+\renewcommand{\paragraph}[1]{\par\vspace{5pt}\noindent\textbf{#1}\hspace{0.6em}}
+All experimental details below were verified directly against the repository codebase and archived JSON artifacts.
+
+\paragraph{Date ranges, temporal purge, and window selection.}
+\begin{itemize}
+  \item \textbf{Crypto (\texttt{BTC+ETH}):} 36 monthly shards (18 months $\times$ 2 assets), Jan~1, 2024 00:00 UTC through Jun~30, 2025 23:55 UTC ($288$ 5-minute bars/day; $157{,}536$ calendar bars/asset; $105{,}120$ bars/year). Each sample window spans $8 + 60 = 68$ bars ($5.67$ hours). Chronological $75\% / 15\% / 10\%$ wall-clock splits pooled across assets with a $96$-bar ($8$-hour $> 68$-bar) purge guarantee every training/validation window's furthest target ends strictly before the subsequent split's earliest origin: Train ($235{,}910$ origins, $\approx$ Jan~1, 2024--Feb~13, 2025), Val ($47{,}030$ origins, $\approx$ Feb~14--May~6, 2025), Test ($31{,}480$ origins, $\approx$ May~7--Jun~30, 2025). Out of $31{,}480$ chronologically sorted test origins, \nolinkurl{evaluate_benchmark.py} selects $4{,}096$ evaluation windows via evenly spaced indices \nolinkurl{torch.linspace(0, n_total - 1, steps=4096).round()} (deterministic fixed eval RNG seed \texttt{202607} for random surface masking).
+  \item \textbf{Equities (\texttt{SPY+QQQ}):} 8 monthly RTH shards (Aug~1--Nov~29, 2024; $78$ 5-minute bars/day; $19{,}656$ bars/year; $6{,}594$ bars/asset after removing 36 post-early-close bars on Nov~29). Exact purged chronological splits: Train ($9{,}656$ origins, Aug~1--Oct~29), Val ($1{,}824$ origins, Oct~29--Nov~15), Test ($1{,}306$ origins, Nov~15--Nov~29), evaluated exhaustively across all $1{,}306$ test origins.
+\end{itemize}
+
+\paragraph{Feature normalization and missing-data handling.}
+All microstructure normalization is strictly causal (bar $t$ uses only bars $\le t$ via C++20 causal EMA scalers with half-lives $144$/$288$ bars on crypto and $78$/$156$ bars on equities, never fitting statistics on val/test). Missing sub-bar mid-prices and spreads carry forward causally until the next quote while log-return lookbacks are capped at $1$ bar (\texttt{max\_gap\_steps = sub\_steps}, zeroing returns across longer gaps); bars with zero trades are marked $0$ in \texttt{valid\_bar\_mask} and excluded from all contiguous $68$-bar origins. When Binance Vision \texttt{bookTicker} archives are absent (post-April 2024), spreads fall back causally to trade-bounce effective spread / Roll proxy and imbalance falls back to trade-flow imbalance. Missing option-grid cells have \texttt{observed\_mask = 0}, are zero-masked in surface inputs, and are excluded from surface loss and IV RMSE denominators.
+
+\paragraph{Optimization, schedules, and checkpointing.}
+Crypto neural runs (both \NAVL{} and DL baselines) use fused AdamW ($\text{lr} = 3\times 10^{-4}$, $\beta = (0.9, 0.999)$, $\epsilon = 10^{-8}$, weight decay $0.01$), gradient-norm clipping at $1.0$, BF16 autocast (FP32 losses/Cholesky/eSSVI), $B = 1024$, $3{,}750$ steps, linear LR warmup over $375$ steps ($\min(500, \lfloor 3750/10\rfloor)$) followed by cosine decay to $5\%$ of base LR, and EMA target decay warming linearly from $0.90 \to 0.996$ over $250$ steps (except \textsc{High}$\to$\textsc{Low} and \textsc{Low}$\to$\textsc{High}, which hold LR constant at $3\times 10^{-4}$ on $[0, 600)$ with zero EMA warmup before cosine decay). Auxiliary loss weights are fixed at $(w_{\mathrm{trans}}, w_{\mathrm{surf}}, w_{\mathrm{liq}}, w_{\mathrm{bal}}) = (1.0, 0.25, 0.25, 0.01)$ for \NAVL{} and $(1.0, 1.0)$ for \texttt{surf+liq} on supervised DL baselines. Crypto benchmarks evaluate final step-3{,}750 checkpoints (\texttt{*.resume.pt}, \texttt{--prefer-final}); equities runs ($B = 512$, $1{,}000$ steps, $100$-step warmup) evaluate validation-MSE-selected checkpoints (\texttt{best.pt}, audited every $100$ steps).
+
+\paragraph{Regularizer sampling and baseline fitting budgets.}
+\SIGReg{} draws $S = 256$ i.i.d.\ standard Gaussian vectors per forward pass, normalized to $\mathbb{S}^{d-1}$, integrated via \texttt{torch.trapezoid} over $17$ uniform knots on $[-5, 5]$ ($\Delta t = 0.625$). Classical/tabular baselines are fitted strictly on purged Train without tuning on Val/Test: HAR-RV, PCA-VAR, and Calibrated SSVI-AR(1) use $8{,}192$ sampled train origins (fixed Ridge $\alpha = 10^{-2} N$); LightGBM uses $16{,}384$ chronologically sorted train origins split $85/15$ (with a $68$-bar internal timestamp purge) for early stopping ($56$ causal features, fixed defaults: $\text{lr} = 0.05$, $\text{num\_leaves} = 31$, $\text{subsample} = \text{colsample} = 0.8$, $L_1 = 0.1$, $L_2 = 1.0$, max $300$ rounds, early stopping $25$ rounds). Supervised DL baselines share the identical $3{,}750$-step budget and optimizer hyperparameters as \NAVL{} with no separate hyperparameter sweep.
+
+\paragraph{Bootstrap construction and Holm--Bonferroni families.}
+In \nolinkurl{native/fin_jepa_native.cpp}, \nolinkurl{moving_block_bootstrap} operates on the chronologically ordered sequence of paired per-window loss differences $d_n = \ell_{\mathrm{comp}}(n) - \ell_{\mathrm{prim}}(n)$ across $N = 4{,}096$ sampled test windows (pooling BTC and ETH interleaved by UTC timestamp; thus adjacent sampled windows are spaced by $31{,}480 / 4{,}096 \approx 7.69$ pooled asset-windows, i.e., $\approx 3.84$ five-minute bars). The sequence is partitioned into $4$ contiguous chronological folds of $1{,}024$ windows each. Each of $R = 10{,}000$ replicates resamples overlapping contiguous blocks of length $b = 15$ sampled windows ($\approx 15 \times 3.84 = 57.6$ bars $\approx 4.8$ hours, closely matching the $60$-bar / $5$-hour maximum forecast horizon) within each fold using \texttt{splitmix64}, yielding $95\%$ percentile CIs from raw resampled means and two-sided null p-values $p_{\mathrm{raw}} = (1 + \#\{|\bar{d}^*_{\mathrm{centered}}| \ge |\bar{d}_{\mathrm{obs}}|\}) / (R + 1)$ from mean-centered differences. Holm--Bonferroni correction is applied separately within each of the 7 metric families (\nolinkurl{iv_sq_err}, \nolinkurl{liq_sq_err}, \nolinkurl{hedge_sq_pnl}, and per-horizon IV errors at 5m, 20m, 75m, 5h), each containing $48$ comparators against \textsc{High}$\to$\textsc{Low} Seed~29 (so the minimum achievable adjusted p-value at $R = 10{,}000$ is $48 / 10{,}001 \approx 0.0048$).
+
+\paragraph{Analytical/numerical verification on existing modules.}
+Without training any models, we verified Propositions~\ref{prop:subspace}--\ref{prop:batch} and Theorem~\ref{thm:sigreg} numerically in PyTorch/SciPy against \nolinkurl{src/fin_jepa/losses/polar_reg.py}: (i)~subspace invariance error $\|P_{V^\perp}\nabla_Z\mathcal{L}\| / \|\nabla_Z\mathcal{L}\| \le 10^{-6}$ (and nonzero parameter-space projection $\|P_{V^\perp}Z_1\| = 0.062$ on a full-rank-$W_{\mathrm{last}}$ MLP); (ii)~exact radial derivative \eqref{eq:polar_radial_exact} matching autograd within $4.5\times 10^{-8}$ across $\|\mu\|_2 \in [1, 1000]$ including $100\%$ negative-$\hat{r}_i$ batches at $\eta_r = 3$; (iii)~discrete 17-knot \SIGReg{} gradient \eqref{eq:sig_disc_grad} matching autograd within $2\times 10^{-4}$ in FP32 and Bessel expectation \eqref{eq:sig_bessel} matching $50{,}000$-slice Monte Carlo to 4 significant digits; and (iv)~exact $\Theta(B)$ vs.\ $\Theta(\sqrt{B})$ gradient-ratio scaling across $B \in \{64, 128, 256, 512, 1024\}$.
+\endgroup
 
 \end{document}

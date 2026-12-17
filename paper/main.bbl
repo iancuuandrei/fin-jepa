@@ -1,4 +1,4 @@
-\begin{thebibliography}{41}
+\begin{thebibliography}{46}
 \providecommand{\natexlab}[1]{#1}
 \providecommand{\url}[1]{\texttt{#1}}
 \expandafter\ifx\csname urlstyle\endcsname\relax
@@ -11,6 +11,12 @@ Eduardo Abi~Jaber and Omar El~Euch.
 \newblock \emph{SIAM Journal on Financial Mathematics}, 10\penalty0
   (2):\penalty0 309--349, 2019.
 \newblock \doi{10.1137/18M1170236}.
+
+\bibitem[Achille et~al.(2019)Achille, Rovere, and Soatto]{achille2019critical}
+Alessandro Achille, Matteo Rovere, and Stefano Soatto.
+\newblock Critical learning periods in deep networks.
+\newblock In \emph{International Conference on Learning Representations
+  (ICLR)}, 2019.
 
 \bibitem[Assran et~al.(2023)Assran, Duval, Misra, Bojanowski, Vincent, Rabbat,
   LeCun, and Ballas]{assran2023ijepa}
@@ -86,6 +92,12 @@ Ilya Chevyrev and Andrey Kormilitzin.
 \newblock A primer on the signature method in machine learning, 2016.
 \newblock URL \url{https://arxiv.org/abs/1603.03788}.
 \newblock arXiv:1603.03788.
+
+\bibitem[Cont and da~Fonseca(2002)]{cont2002dynamics}
+Rama Cont and Jos{\'e} da~Fonseca.
+\newblock Dynamics of implied volatility surfaces.
+\newblock \emph{Quantitative Finance}, 2\penalty0 (1):\penalty0 45--60, 2002.
+\newblock \doi{10.1088/1469-7688/2/1/304}.
 
 \bibitem[Corbetta et~al.(2019)Corbetta, Cohort, Laachir, and
   Martini]{corbetta2019robust}
@@ -198,8 +210,16 @@ Madhu Gunasingam and Ting-Kam~Leonard Wong.
 \newblock \doi{10.1214/25-ECP669}.
 \newblock URL \url{https://arxiv.org/abs/2404.06625}.
 
+\bibitem[Hafner et~al.(2019)Hafner, Lillicrap, Fischer, Villegas, Ha, Lee, and
+  Davidson]{hafner2019planet}
+Danijar Hafner, Timothy Lillicrap, Ian Fischer, Ruben Villegas, David Ha,
+  Honglak Lee, and James Davidson.
+\newblock Learning latent dynamics for planning from pixels.
+\newblock In \emph{Proceedings of the 36th International Conference on Machine
+  Learning (ICML)}, pages 2555--2565, 2019.
+
 \bibitem[Hendriks and Martini(2019)]{hendriks2019extended}
-Sebastien Hendriks and Claude Martini.
+Sebas Hendriks and Claude Martini.
 \newblock The extended {SSVI} volatility surface.
 \newblock \emph{Journal of Computational Finance}, 22\penalty0 (5):\penalty0
   25--39, 2019.
@@ -218,6 +238,21 @@ Andrei-Anton Iancu.
   study of representation accessibility and forecast value, 2026.
 \newblock Working paper, 14 September 2026; repository at
   \url{https://github.com/iancuuandrei/sparse-fin-jepa}.
+
+\bibitem[Jing et~al.(2022)Jing, Vincent, LeCun, and Tian]{jing2022dimensional}
+Li~Jing, Pascal Vincent, Yann LeCun, and Yuandong Tian.
+\newblock Understanding dimensional collapse in contrastive self-supervised
+  learning.
+\newblock In \emph{International Conference on Learning Representations
+  (ICLR)}, 2022.
+
+\bibitem[Ke et~al.(2017)Ke, Meng, Finley, Wang, Chen, Ma, Ye, and
+  Liu]{ke2017lightgbm}
+Guolin Ke, Qi~Meng, Thomas Finley, Taifeng Wang, Wei Chen, Weidong Ma, Qiwei
+  Ye, and Tie-Yan Liu.
+\newblock {LightGBM}: A highly efficient gradient boosting decision tree.
+\newblock In \emph{Advances in Neural Information Processing Systems
+  (NeurIPS)}, volume~30, 2017.
 
 \bibitem[Kuang et~al.(2026{\natexlab{a}})Kuang, Dagade, Le~Lidec, Maes,
   Balestriero, and LeCun]{kuang2026lpwm}
